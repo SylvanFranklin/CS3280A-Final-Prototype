@@ -130,3 +130,14 @@ fieldset{border:0;padding:0;margin:0;display:grid;gap:8px}
 .ask-list li{margin:8px 0;line-height:1.45}
 .tone-text-watch{color:#c27400}
 .glance strong{font-size:22px}
+/* Analysis page: paired rows so both columns stay similar in height */
+.an-row{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px;align-items:start}
+.an-row>.card,.an-row>.stack{min-width:0}
+.compare{width:100%;border-collapse:collapse;font-size:14px}
+.compare th,.compare td{padding:10px 8px;text-align:left;vertical-align:middle}
+.compare .unit{display:block;margin-top:2px;max-width:120px}
+.compare .spark-col{width:96px}
+.compare .spark-col svg{width:96px;margin:0}
+.compare .chip{white-space:normal}
+@media(max-width:950px){.an-row{grid-template-columns:1fr}}
+.compare .chip{white-space:nowrap}
