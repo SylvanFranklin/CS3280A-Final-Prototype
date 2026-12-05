@@ -169,3 +169,10 @@ details.step-why p{margin-top:6px;color:#454d5e}
 .week-item .chip{margin-left:4px;padding:2px 8px}
 .plan-meta{gap:8px;margin-top:8px}
 .week-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+/* Dashboard: full-width team strip, flagged list left, follow-ups + trends right */
+.dash-top{display:flex;justify-content:space-between;align-items:center;gap:32px;flex-wrap:wrap;margin-bottom:24px}
+.dash-top p{margin-top:6px}
+.dash-avail{min-width:320px;flex:0 1 420px}
+.dashboard{align-items:start}
+.row-match{display:block;margin-top:4px;color:#667085}
+.player-info .row-match strong{display:inline;margin:0}

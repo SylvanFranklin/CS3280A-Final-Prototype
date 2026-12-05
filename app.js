@@ -180,18 +180,17 @@ function dashboardPage(team) {
   const stale = ps.filter(p => p.stale && !syncedIds.has(p.id));
   const d = winDays();
   const cards = ['distance', 'load', 'sleep', 'hrv'].map(k => trendCard(teamHref(team, `/trends/${k}`), k, teamStat(team, k, d), tSeries(team, k))).join('');
-  return shell(team, `<div class="dashboard"><div class="dashboard-left">
-  <section class="card pad"><div class="section-head"><div><h1>${esc(team.name)} · ${esc(team.level)}</h1><p class="muted">Fall 2026 season · ${n} players · Data synced ${esc(team.lastSync.toLowerCase())}</p></div>${a(teamHref(team, '/roster'), 'View all players →')}</div>
-  <div class="upper">Availability today</div><div class="row" style="margin-top:12px"><div class="stackbar" aria-hidden="true"><span style="width:${count('Full go') / n * 100}%;background:#17995c"></span><span style="width:${count('Modified') / n * 100}%;background:#f0a020"></span><span style="width:${count('Out') / n * 100}%;background:#db3d3d"></span></div></div>
-  <div class="row wrap small" style="margin-top:10px;gap:18px">${a(teamHref(team, '/roster?status=Full go'), `<strong>${count('Full go')}</strong> full go`, 'plain')}${a(teamHref(team, '/roster?status=Modified'), `<strong>${count('Modified')}</strong> modified`, 'plain')}${a(teamHref(team, '/roster?status=Out'), `<strong>${count('Out')}</strong> out`, 'plain')}</div></section>
-  ${weekCard(team)}
-  <section class="card list-card"><div class="section-head" style="padding:24px 28px;margin:0"><div class="row wrap"><h2>Flagged players</h2>${chip(`${flagged.length} flagged`, flagged.length ? 'red' : 'green')}</div>${a(teamHref(team, '/flags'), 'See all →')}</div>${flagged.length ? flagged.slice(0, 4).map(p => playerRow(p, 'flag', 'dashboard')).join('') : '<p class="empty">No one is outside her normal range this week.</p>'}${flagged.length > 4 ? `<div class="list-foot">${a(teamHref(team, '/flags'), `+ ${flagged.length - 4} more flagged`)}</div>` : ''}</section></div>
-  <section><div class="section-head wrap"><div class="row wrap"><h2>Team trends</h2>${a(teamHref(team, '/trends'), 'View all →')}</div>${agentBtn('Ask about the team', `team:${team.id}`)}</div><div class="row between wrap" style="margin-bottom:16px">${windowToggle()}<span class="muted small">Team average, ${esc(winLabel())}</span></div><div class="trends-grid">${cards}</div><div style="margin-top:16px">${legend()}</div></section></div>`);
+  const pct = st => count(st) / n * 100;
+  return shell(team, `<section class="card pad dash-top"><div><h1>${esc(team.name)} · ${esc(team.level)}</h1><p class="muted">Fall 2026 season · ${n} players · Data synced ${esc(team.lastSync.toLowerCase())} · ${a(teamHref(team, '/roster'), 'View all players →')}</p></div>
+  <div class="dash-avail"><div class="upper">Availability today</div><div class="stackbar" aria-hidden="true" style="margin:10px 0"><span style="width:${pct('Full go')}%;background:#17995c"></span><span style="width:${pct('Modified')}%;background:#f0a020"></span><span style="width:${pct('Out')}%;background:#db3d3d"></span></div><div class="row wrap small" style="gap:18px">${a(teamHref(team, '/roster?status=Full go'), `<strong>${count('Full go')}</strong> full go`, 'plain')}${a(teamHref(team, '/roster?status=Modified'), `<strong>${count('Modified')}</strong> modified`, 'plain')}${a(teamHref(team, '/roster?status=Out'), `<strong>${count('Out')}</strong> out`, 'plain')}</div></div></section>
+  <div class="dashboard"><section class="card list-card"><div class="section-head" style="padding:24px 28px;margin:0"><div class="row wrap"><h2>Flagged players</h2>${chip(`${flagged.length} flagged`, flagged.length ? 'red' : 'green')}</div>${a(teamHref(team, '/flags'), 'See all →')}</div>${flagged.length ? flagged.slice(0, 6).map(p => playerRow(p, 'flag', 'dashboard')).join('') : '<p class="empty">No one is outside her normal range this week.</p>'}${flagged.length > 6 ? `<div class="list-foot">${a(teamHref(team, '/flags'), `+ ${flagged.length - 6} more flagged`)}</div>` : ''}</section>
+  <div class="stack">${weekCard(team)}
+  <section><div class="section-head wrap"><div class="row wrap"><h2>Team trends</h2>${a(teamHref(team, '/trends'), 'View all →')}</div>${agentBtn('Ask about the team', `team:${team.id}`)}</div><div class="row between wrap" style="margin-bottom:16px">${windowToggle()}<span class="muted small">Team average, ${esc(winLabel())}</span></div><div class="trends-grid">${cards}</div><div style="margin-top:16px">${legend()}</div></section></div></div>`);
 }
 
 // ---------- "This week": follow-ups due, built from flags, plans, matches and syncing ----------
 function weekItems(team) {
-  const today = N_DAYS - 1, out = [], toReview = [];
+  const today = N_DAYS - 1, out = [], toReview = [], calls = {};
   // Walk players in concern order so names within each day match the Flagged players list (the final sort is stable).
   for (const p of team.players.filter(x => flags(x).length).sort(byConcern).concat(team.players.filter(x => !flags(x).length))) {
     const fl = flags(p);
@@ -201,13 +200,15 @@ function weekItems(team) {
       out.push({ day: Math.max(today, di), overdue: di < today, order: 1, kind: 'step', pid: p.id, id: it.id, text: `${p.first}: ${it.text}`, sub: [it.owner, it.recheck].filter(Boolean).join(' · '), href: playerHref(p, '/plan', 'dashboard') });
     }
     // (b) flags nobody has reviewed yet
-    if (fl.length && !isReviewed(p)) toReview.push(p);
+    // (b) unreviewed flags are shown in the Flagged players list, so they aren't repeated here
     // (c) availability call for the next match, for flagged players who are still active
-    if (fl.length && p.status !== 'Out') { const mt = analysisFor(p)?.match; if (mt?.date) out.push({ day: dayIndex(mt.date), order: 2, kind: 'match', tone: mt.tone, text: `${p.first}: ${mt.status}`, sub: mt.text, href: playerHref(p, '/analysis') }) }
+    if (fl.length && p.status !== 'Out') { const mt = analysisFor(p)?.match; if (mt?.date) (calls[mt.status] ||= { tone: mt.tone, names: [], day: dayIndex(mt.date) }).names.push(p.first) }
     // (d) devices that haven't synced
     if (p.stale && !syncedIds.has(p.id)) out.push({ day: today, order: 3, kind: 'sync', text: `Retry ${p.first}’s wearable sync`, sub: `No data since ${shortDate(p.stale)}`, href: playerHref(p, '', 'dashboard') });
   }
-  // More than two unreviewed flags collapse into one item so plan re-checks and match calls stay visible.
+  // (c) one line for the next match's availability calls instead of a row per player
+  const callList = Object.entries(calls);
+  if (callList.length) out.push({ day: callList[0][1].day, order: 2, kind: 'match', text: 'Send availability calls to the head coach', sub: callList.map(([st, c]) => `${st}: ${c.names.join(', ')}`).join(' · '), href: teamHref(team, '/flags') });
   if (toReview.length > 2) out.push({ day: today, order: 0, kind: 'review', text: `Review ${toReview.length} new flags`, sub: toReview.map(p => p.first).join(', '), href: teamHref(team, '/flags') });
   else for (const p of toReview) out.push({ day: today, order: 0, kind: 'review', text: `Review ${p.first}’s flag`, sub: flagShort(p, flags(p)[0]), href: playerHref(p, '/analysis') });
   return out.sort((x, y) => x.day - y.day || x.order - y.order);
@@ -222,16 +223,17 @@ function weekCard(team) {
   for (const it of shown) {
     if (it.day !== lastDay) { html += `<p class="upper week-day">${esc(label(it.day))}${dayType(it.day) === 'match' ? ' · Match day' : ''}</p>`; lastDay = it.day }
     const lead = it.kind === 'step' ? `<input type="checkbox" data-action="week-done" data-pid="${it.pid}" data-id="${it.id}" aria-label="Mark “${esc(it.text)}” done">` : `<span class="week-icon ${it.kind}" aria-hidden="true">${icon[it.kind]}</span>`;
-    html += `<div class="week-item">${lead}<a href="${it.href}" class="grow"><span class="week-title"><strong class="small">${esc(it.kind === 'match' ? `${it.text.split(': ')[0]} · match availability` : it.text)}</strong>${it.overdue ? chip('Overdue', 'red') : ''}${it.kind === 'match' ? chip(it.text.split(': ')[1], it.tone) : ''}</span><span class="muted tiny">${esc(it.sub)}</span></a><span class="arrow" aria-hidden="true">→</span></div>`;
+    html += `<div class="week-item">${lead}<a href="${it.href}" class="grow"><span class="week-title"><strong class="small">${esc(it.text)}</strong>${it.overdue ? chip('Overdue', 'red') : ''}</span><span class="muted tiny">${esc(it.sub)}</span></a><span class="arrow" aria-hidden="true">→</span></div>`;
   }
-  return `<section class="card pad week"><div class="section-head" style="margin-bottom:6px"><div class="row wrap"><h2>This week</h2>${chip(`${items.length} to do`, 'purple')}</div>${items.length > 6 ? btn(ui.weekAll ? 'Show less' : `Show all ${items.length}`, 'week-all', 'link small') : ''}</div><p class="muted small">Follow-ups from flags, plans and the next match.</p>${html}</section>`;
+  return `<section class="card pad week"><div class="section-head" style="margin-bottom:6px"><div class="row wrap"><h2>This week</h2>${chip(`${items.length} to do`, 'purple')}</div>${items.length > 6 ? btn(ui.weekAll ? 'Show less' : `Show all ${items.length}`, 'week-all', 'link small') : ''}</div><p class="muted small">Plan re-checks, the next match and data issues.</p>${html}</section>`;
 }
 
 function playerRow(p, mode, from) {
+  const mt = mode === 'flag' && from === 'dashboard' && flags(p).length ? analysisFor(p)?.match : null;
   const f = flags(p)[0];
   const sub = mode === 'flag' && f ? flagShort(p, f) : `#${p.number} · ${p.position}${p.statusReason ? ` · ${p.statusReason.split(' · ')[0]}` : ''}`;
   const chips = mode === 'flag' && f ? `${isReviewed(p) ? chip('Reviewed') : concernChips(p)} ${chip(f.category, 'purple')}` : `${f ? chip('Flagged', 'red') : ''} ${statusChip(p)}`;
-  return `<a class="player-row" href="${playerHref(p, '', from)}"><span class="avatar ${f ? 'flagged' : ''}">${esc(initials(p.name))}</span><span class="player-info"><strong>${esc(p.name)}</strong><span class="muted small">${esc(sub)}</span></span><span class="row-chip">${chips}</span><span class="arrow" aria-hidden="true">→</span></a>`;
+  return `<a class="player-row" href="${playerHref(p, '', from)}"><span class="avatar ${f ? 'flagged' : ''}">${esc(initials(p.name))}</span><span class="player-info"><strong>${esc(p.name)}</strong><span class="muted small">${esc(sub)}</span>${mt ? `<span class="tiny row-match">Next match ${esc(fmtDate(mt.date, { weekday: 'short' }))}: <strong class="tone-text-${mt.tone === 'red' ? 'bad' : mt.tone === 'green' ? 'good' : 'watch'}">${esc(mt.status)}</strong></span>` : ''}</span><span class="row-chip">${chips}</span><span class="arrow" aria-hidden="true">→</span></a>`;
 }
 
 // ---------- pages: roster + flags ----------
