@@ -37,7 +37,7 @@ const plusDays = n => dateAt(N_DAYS - 1 + n);
 /** Next given weekday after "today" (0 = Sunday … 6 = Saturday). */
 const nextWeekday = dow => plusDays(((dow - TODAY.getDay() + 7) % 7) || 7);
 const familyOf = key => ['balance', 'imbalance'].includes(key) ? 'balance' : ['hrv', 'rhr', 'recovery', 'readiness'].includes(key) ? 'recovery' : key === 'sleep' ? 'sleep' : ['cmj', 'peak'].includes(key) ? 'strength' : 'workload';
-const shortSource = k => M[k].source.split(' (')[0];
+const shortSource = k => M[k].kind === 'derived' ? 'GPS vest' : M[k].source.split(' (')[0];
 /** Chip text ("↑ 60% vs. normal") as words for sentences ("up 60%"). */
 const words = st => st.text.replace('↑ ', 'up ').replace('↓ ', 'down ').replace(' vs. normal', '').toLowerCase();
 const trunc = (t, n = 110) => t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
@@ -65,7 +65,8 @@ function analysisFor(p) {
   const nextThu = nextWeekday(4), nextWed = nextWeekday(3);
   const causes = [];
   const cause = (title, likelihood, evidence, key) => causes.push({ title, likelihood, evidence, key });
-  let summary, detail, matters, watch, steps, riskText;
+  let summary, detail, matters, watch, steps, riskText, ask, owners, match;
+  const nextMatch = [5, 0].map(nextWeekday).sort((x, y) => x - y)[0];
 
   // ---------- injury-risk: left / right balance ----------
   if (family === 'balance') {
@@ -76,16 +77,18 @@ function analysisFor(p) {
     let peak = cur;
     for (let i = flagIdx; i < N_DAYS; i++) { const v = stat(seriesOf(p, 'balance'), 'balance', 7, i).current; if (v != null) peak = Math.max(peak, share(v)) }
     const injSide = injury ? (/\bright\b/.test(injury) ? 'right' : /\bleft\b/.test(injury) ? 'left' : null) : null;
-    const helping = plan && plan.started && dayIndex(plan.started) <= N_DAYS - 7 && peak > cur;
+    // A 1-point change is within normal day-to-day noise, so only call it progress at 2+ points.
+    const helping = plan && plan.started && dayIndex(plan.started) <= N_DAYS - 7 && peak - cur >= 2;
+    const tooEarly = plan && !helping;
 
     summary = `${first} is putting extra load on her ${side} leg, mostly when she cuts and slows down.`;
-    detail = `${injSide === other ? `This most likely comes from protecting her ${injury}. ` : ''}${helping ? `Her ${plan.title.toLowerCase()} is helping slowly: her ${side}-leg share has come down from a peak of ${peak}% to ${cur}%. ` : ''}Hold her high-speed running at this week’s level while the ${other} side catches up.`;
+    detail = `${injSide === other ? `This most likely comes from protecting her ${injury}. ` : ''}${helping ? `Her ${plan.title.toLowerCase()} is helping: her ${side}-leg share has come down from a peak of ${peak}% to ${cur}%. ` : tooEarly ? `It’s too early to tell whether her ${plan.title.toLowerCase()} is working: she’s done ${plan.done} of ${plan.total} sessions and her ${side}-leg share has barely moved (${peak}% at its peak, ${cur}% now). ` : ''}Hold her high-speed running at this week’s level while the ${other} side catches up.`;
 
     if (injSide === other && statusIdx != null && statusIdx <= flagIdx) cause(`Protecting her ${other}-side injury`, 'Likely', `The shift started ${flagIdx - statusIdx} days after her ${injury} (${shortDate(p.statusSince)}). Athletes often lean on the healthy leg without noticing.`, 'balance');
     else cause(`Pain or tightness on her ${other} side`, 'Possible', `There’s no ${other}-side injury on file, but a lasting shift from ${norm}% to ${cur}% usually has a cause. Worth asking her.`, 'balance');
     if (!imb.missing) {
       const gap = Math.round(imb.current), gapN = Math.round(imb.normal);
-      if (imb.current >= 10) cause(`Her ${other} leg has lost strength`, 'Likely', `The force plates show a ${gap}% strength gap between her legs (her normal is ${gapN}%; 10% is the usual return-to-play line).`, 'imbalance');
+      if (imb.current >= 10) cause(`Her ${other} leg has lost strength`, 'Likely', `Her latest force-plate test (${shortDate(dateAt(latestIdx('imbalance')))}) shows a ${gap}% strength gap between her legs (her normal is ${gapN}%; 10% is the usual return-to-play line).`, 'imbalance');
       else if (imb.tone !== 'neutral') cause(`Her ${other} leg is getting weaker`, 'Possible', `The force-plate gap is ${gap}%, up from her normal of ${gapN}% but still under the 10% line.`, 'imbalance');
       else cause('A strength difference between her legs', 'Unlikely', `The force plates show a ${gap}% gap, close to her normal of ${gapN}%.`, 'imbalance');
     }
@@ -95,14 +98,17 @@ function analysisFor(p) {
     if (hrv.tone !== 'bad' && hrv.tone !== 'watch' && sl.tone !== 'bad' && sl.tone !== 'watch') cause('General fatigue', 'Unlikely', `Her HRV (${valText('hrv', hrv.current)}) and sleep (${valText('sleep', sl.current)} a night) are both within her normal.`, 'hrv');
     else cause('General fatigue', 'Possible', `Her HRV is ${words(hrv)} and her sleep is ${words(sl)}, so tiredness may be adding to it.`, hrv.tone !== 'neutral' ? 'hrv' : 'sleep');
 
-    riskText = `injury risk to her ${side} hamstring, knee and hip (the overworked side)`;
+    ask = [`Any pain or tightness in her ${other} ${injury && /hamstring/.test(injury) ? 'hamstring' : 'leg'} when she sprints or cuts? Ask for a 0–10 rating.`, `Does her ${side} hip, knee or hamstring feel sore or tired after practice?`, `Is she favoring her ${other} side on purpose, or didn’t she notice?`];
+    owners = ['Head coach + S&C', 'S&C coach', 'Athletic trainer'];
+    match = isOut ? null : { status: 'Limited', tone: 'amber', text: `Available with a minutes cap (about 60). No extra sprint or finishing work after training.` };
+    riskText = `Overload on her ${side} hamstring, knee and hip, the side doing the extra work`;
     matters = `When one leg does most of the work for weeks, that leg gets overloaded. The next injury usually shows up on the busy side (her ${side} hamstring, knee or hip), not the injured one. ${!imb.missing && imb.current >= 10 ? `Her ${Math.round(imb.current)}% strength gap is also over the 10% line many staff use before clearing a full return to play.` : 'A strength gap over 10% is also a common reason to hold back a full return to play.'}`;
     watch = [`${Side}-leg share goes above ${Math.max(60, cur + 3)}%`, `Force-plate strength gap goes above ${Math.max(15, Math.round(imb.current || 0) + 2)}%`, `Any new pain or tightness on her ${side} side → refer to the physio`];
     const hsrCap = Math.round((S('hsr').current || S('hsr').normal) / 10) * 10;
     steps = [
       ['Hold high-speed running at this week’s level', `Cap at about ${hsrCap} yd per session for the next 7 days`, acwrNow != null && acwrNow >= 1.2 ? `Keeps her total load from climbing while the ${other} leg catches up. Her workload ratio is already ${acwrNow.toFixed(2)}×.` : `Keeps her total load steady while the ${other} leg catches up.`, `Review ${dayLabel(plusDays(7))}`],
       [`Add ${other}-leg change-of-direction work`, `2× per week · 3 sets of 6 cuts per side, leading with the ${other} leg · about 15 min`, `Her imbalance is biggest when cutting (${mv.cutting}% on the ${side} leg) and decelerating (${mv.decel}%), so training the ${other} leg in exactly those movements targets the problem.`, 'Re-check after 4 sessions (about 2 weeks)'],
-      [`Re-check left / right balance after ${shortDate(nextThu)}`, `Compare her balance after Thursday’s session. Goal: under ${norm + 3}% on the ${side} leg`, `Shows whether the plan is working before her load goes back up${helping ? `. Her ${side}-leg share has already come down from ${peak}% to ${cur}%` : ''}.`, `Re-check ${dayLabel(nextThu)}`],
+      [`Re-check left / right balance after ${shortDate(nextThu)}`, `Compare her balance after Thursday’s session. Goal: under ${norm + 3}% on the ${side} leg`, `Shows whether the plan is working before her load goes back up${helping ? `. Her ${side}-leg share has already come down from ${peak}% to ${cur}%` : '. Right now the change since her peak is too small to call'}.`, `Re-check ${dayLabel(nextThu)}`],
     ];
   }
 
@@ -127,7 +133,10 @@ function analysisFor(p) {
     else if ((acwrNow != null && acwrNow > 1.3) || load.pct > 10) cause('Too much training', 'Possible', `Her load is ${words(load)} and her workload ratio is ${acwrNow != null ? acwrNow.toFixed(2) + '×' : 'unavailable'}.`, 'load');
     else cause('Too much training', 'Unlikely', `Her training load is ${load.dir === 'flat' ? 'steady' : words(load)} (${valText('load', load.current)} vs. ${valText('load', load.normal)} per session)${acwrNow != null ? ` and her workload ratio is ${acwrNow.toFixed(2)}×` : ''}.`, 'load');
 
-    riskText = isOut ? 'risk of relapse if she returns too quickly' : 'risk of illness and soft-tissue injury';
+    ask = ['How is she sleeping, and how stressed does she feel (classes, exams, life)?', 'Any cold or flu symptoms: sore throat, fever, unusual tiredness?', 'How hard did yesterday’s session feel on a 0–10 effort scale?'];
+    owners = isOut ? ['Athletic trainer', 'Athletic trainer', 'S&C coach'] : ['Head coach', 'Athletic trainer', 'Athletic trainer'];
+    match = isOut ? null : { status: 'Decide Friday morning', tone: 'amber', text: `Play if her HRV is back above about ${Math.round(hrv.normal * 0.85)} ms and she says she feels OK. Otherwise use her off the bench.` };
+    riskText = isOut ? 'Relapse if she returns before her body has recovered' : 'Getting sick or picking up a soft-tissue strain if training stays hard';
     matters = `HRV that stays low${rhr.dir === 'up' ? ' alongside a rising resting heart rate' : ''} means her body is under more stress than it can absorb. Training hard through that tends to bring on illness or soft-tissue injuries, and performance drops.${isOut ? ' Coming back too fast after illness is a common cause of relapse.' : ''}`;
     watch = [`HRV stays below ${Math.round(hrv.normal * 0.8)} ms for 3 more days`, `Resting heart rate goes above ${Math.round(rhr.normal + 8)} bpm`, 'Fever, sore throat or unusual tiredness → refer to the team physician'];
     steps = isOut ? [
@@ -157,7 +166,10 @@ function analysisFor(p) {
     if (!load.missing && (load.pct > 10 || (acwrNow != null && acwrNow > 1.3))) cause('Training load', 'Possible', `Her load is ${words(load)}; hard sessions can disrupt sleep.`, 'load');
     else if (!load.missing) cause('Training load', 'Unlikely', `Her training load is ${load.dir === 'flat' ? 'steady' : words(load)} (${valText('load', load.current)} vs. ${valText('load', load.normal)} per session).`, 'load');
 
-    riskText = 'injury risk from short sleep and slower recovery';
+    ask = ['What time is she going to bed and waking up on school days?', 'Is anything keeping her up: classes, stress, pain, screens?', 'How rested does she feel at practice, from 1 to 5?'];
+    owners = ['Athletic trainer', 'S&C coach', 'S&C coach'];
+    match = isOut ? null : { status: 'Available', tone: 'green', text: `Check her readiness that morning. If it’s under 65, limit her minutes.` };
+    riskText = 'Slower recovery, and a higher chance of injury the longer short sleep continues';
     matters = `Sleep is when muscles repair. Athletes who sleep less than 8 hours a night have been found to be about 1.7× more likely to get injured (Milewski et al., 2014). ${first} is averaging ${valText('sleep', sl.current)}.`;
     watch = ['Sleep stays under 7 hrs a night for another week', `Readiness drops below 65${rd.current != null ? ` (now ${valText('readiness', rd.current)})` : ''}`, 'She mentions trouble falling or staying asleep → refer to the team physician'];
     steps = [
@@ -187,7 +199,10 @@ function analysisFor(p) {
     if (!load.missing && load.pct > 10) cause('Too much training', 'Possible', `Her load is ${words(load)}.`, 'load');
     else if (!load.missing) cause('Too much training', 'Unlikely', `Her training load is ${load.dir === 'flat' ? 'steady' : words(load)} (${valText('load', load.current)} vs. ${valText('load', load.normal)} per session).`, 'load');
 
-    riskText = 'hamstring strain risk during sprinting';
+    ask = [backIssue ? 'Is her back still tight when she lifts or bends?' : 'Any pain when she lifts or jumps?', 'Do her legs feel heavy or slow in sprints?', 'How is she sleeping and recovering between sessions?'];
+    owners = ['S&C coach', 'S&C coach', 'S&C coach'];
+    match = isOut ? null : { status: 'Limited', tone: 'amber', text: 'Available. Keep her out of extra sprint work, and plan to sub her if she looks a step slow.' };
+    riskText = 'A hamstring strain if she sprints at full speed while fatigued';
     matters = 'A drop in jump height usually means her muscles and nervous system are fatigued or detrained, even if she feels fine. Sprinting at full speed in that state raises the risk of a hamstring strain.';
     watch = [`Next jump test comes in below ${fmt('cmj', (latest('cmj') || cmj.current) - 1)} cm`, backIssue ? 'Back tightness comes back during lifting → refer to the physio' : 'Any pain during lifting → refer to the physio', 'Readiness under 65 on a sprint day'];
     steps = [
@@ -220,7 +235,10 @@ function analysisFor(p) {
     if (!tired(hrv) && !tired(rd)) cause('Fatigue building up', 'Unlikely', `Her HRV (${valText('hrv', hrv.current)}) and readiness (${valText('readiness', rd.current)}) are within her normal, so her body is coping so far.`, 'hrv');
     else cause('Fatigue building up', 'Possible', `Her HRV is ${words(hrv)} and her readiness is ${words(rd)}.`, tired(hrv) ? 'hrv' : 'readiness');
 
-    riskText = 'soft-tissue injury risk (hamstrings, groin, calves)';
+    ask = ['How hard are sessions feeling this week on a 0–10 effort scale?', 'Any tightness in her hamstrings, groin or calves?', 'Is she doing extra running or training on her own?'];
+    owners = ['Head coach', 'S&C coach', 'S&C coach'];
+    match = isOut ? null : { status: 'Limited', tone: 'amber', text: 'Available. Plan to sub her around 60–70 minutes and skip extra conditioning this week.' };
+    riskText = 'A soft-tissue strain (hamstrings, groin, calves) as her load keeps climbing';
     matters = `Sharp increases in running load are one of the strongest warning signs for soft-tissue injuries. Research on workload ratios found injury risk climbs when this week’s load spikes well above what an athlete is used to, especially above about 1.5× (Gabbett, 2016).${acwrNow != null ? ` Her ratio is ${acwrNow.toFixed(2)}× right now${acwrNow <= 1.3 ? ', so the concern is the size of the total increase rather than a one-week spike' : ''}.` : ''}`;
     watch = ['Workload ratio goes above 1.5×', `High-speed running goes above ${Math.round((hsr.current || hsr.normal) * 1.1 / 10) * 10} yd per session`, 'Any hamstring, groin or calf tightness → pull her from sprint work'];
     steps = [
@@ -236,13 +254,14 @@ function analysisFor(p) {
   const sev = Math.max(...fl.map(x => x.severity));
   let level = sev >= 2 ? 'High' : sev >= 1.4 ? 'Elevated' : 'Moderate';
   if (family === 'balance' && fl.some(x => x.key === 'imbalance' && x.current >= 10)) level = 'High';
-  const risk = { level, text: `${level} ${riskText}` };
+  const risk = { level, text: riskText };
 
   const prim = S(k0), prev = prevWeek(k0), m0 = M[k0];
   let trend = 'steady';
   if (prim.current != null && prev.current != null) {
     const delta = prim.current - prev.current;
-    const tiny = k0 === 'acwr' ? 0.05 : m0.flag?.pts ? 1 : Math.abs(prim.normal) * 0.03;
+    // Changes smaller than her normal day-to-day noise are 'holding steady', not progress.
+    const tiny = k0 === 'acwr' ? 0.1 : m0.flag?.pts ? 2 : Math.max(Math.abs(prim.normal) * 0.04, (prim.spread || 0) * 0.6);
     if (Math.abs(delta) >= tiny) {
       const worse = m0.risk === 'both' ? Math.abs(prim.current - prim.normal) > Math.abs(prev.current - prim.normal) : m0.risk === 'up' ? delta > 0 : delta < 0;
       trend = worse ? 'worse' : 'better';
@@ -299,7 +318,9 @@ function analysisFor(p) {
   if (nights) parts.push(`${nights} night${nights === 1 ? '' : 's'} of wearable data`);
   const dataUsed = `${parts.length ? parts.join(' and ') + ` from the last ${FLAG_WINDOW} days` : 'No recent session data'}${tests ? `, plus ${tests} force-plate test${tests === 1 ? '' : 's'} from the last 4 weeks` : ''}.`;
 
-  const stepObjs = steps.map(([text, detail, why, recheck], i) => ({ id: `${family}-${i}`, text, detail, why, recheck }));
+  const stepObjs = steps.map(([text, detail, why, recheck], i) => ({ id: `${family}-${i}`, text, detail, why, recheck, owner: owners?.[i] || 'S&C coach' }));
+  if (isOut) match = { status: 'Not available', tone: 'red', text: p.statusReason };
+  match.date = nextMatch;
   const headline = flagHeadline(p, f);
   const top = causes[0];
   const shareText = [
@@ -309,7 +330,8 @@ function analysisFor(p) {
     `Summary: ${summary}`,
     top ? `Most likely cause: ${top.title}. ${top.evidence}` : '',
     'Recommended next steps:',
-    ...stepObjs.map((s, i) => `${i + 1}. ${s.text} (${s.detail})`),
+    `Next match (${dayLabel(nextMatch)}): ${match.status}. ${match.text}`,
+    ...stepObjs.map((s, i) => `${i + 1}. [${s.owner}] ${s.text} (${s.detail})`),
     'Watch for:',
     ...watch.map(w => `- ${w}`),
     `(Last ${FLAG_WINDOW} days vs. her normal. Generated ${fmtDate(TODAY)} by the SmartData Agent; please review before acting.)`,
@@ -318,6 +340,6 @@ function analysisFor(p) {
   return {
     flag: f, also: fl.slice(1), family, headline, summary, detail, risk, glance,
     timeline: { key: k0, days: TIMELINE_DAYS, events }, causes, matters, watch,
-    related: RELATED[family], steps: stepObjs, dataUsed, shareText,
+    related: RELATED[family], steps: stepObjs, dataUsed, shareText, ask, match,
   };
 }
