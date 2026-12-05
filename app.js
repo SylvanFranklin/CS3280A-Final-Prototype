@@ -193,7 +193,7 @@ function dashboardPage(team) {
 function weekItems(team) {
   const today = N_DAYS - 1, out = [], toReview = [];
   // Walk players in concern order so names within each day match the Flagged players list (the final sort is stable).
-  for (const p of [...team.players].filter(x => flags(x).length || x.stale).sort(byConcern).concat(team.players.filter(x => !flags(x).length && !x.stale))) {
+  for (const p of team.players.filter(x => flags(x).length).sort(byConcern).concat(team.players.filter(x => !flags(x).length))) {
     const fl = flags(p);
     // (a) plan steps with a re-check / due date (overdue ones show under Today)
     for (const it of store.plans[p.id]?.items || []) if (it.due && !it.done) {
