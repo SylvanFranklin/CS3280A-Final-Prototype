@@ -69,8 +69,10 @@ const flagShort = (p, f) => flagHeadline(p, f).title;
 const windowNote = `Last ${FLAG_WINDOW} days vs. her normal (${shortDate(SEASON_START)} – ${shortDate(dateAt(NORMAL_DAYS - 1))})`;
 
 // ---------- chart ----------
-function chart(series, key, { days = winDays(), normal, spread, large = false, markers = [], compare = null } = {}) {
-  const W = large ? 1200 : 300, H = large ? 320 : 96, padL = large ? 52 : 4, padR = 6, padT = 10, padB = large ? 6 : 4;
+const TONE_COLOR = { bad: '#db3d3d', watch: '#e08a00', good: '#17995c', neutral: '#2663eb' };
+function chart(series, key, { days = winDays(), normal, spread, large = false, markers = [], compare = null, tone = 'neutral', H: forcedH, W: forcedW } = {}) {
+  const col = TONE_COLOR[tone] || TONE_COLOR.neutral;
+  const W = forcedW || (large ? 1200 : 300), H = forcedH || (large ? 320 : 96), padL = large ? 52 : 4, padR = 6, padT = 10, padB = large ? 6 : 4;
   const start = Math.max(0, N_DAYS - days);
   const pts = []; for (let i = start; i < N_DAYS; i++) if (series[i] != null) pts.push([i, series[i]]);
   const cmp = compare ? compare.slice(start).map((v, j) => v == null ? null : [start + j, v]).filter(Boolean) : [];
@@ -85,18 +87,20 @@ function chart(series, key, { days = winDays(), normal, spread, large = false, m
   let svg = `<svg class="spark ${large ? 'large' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(M[key].name)} chart, ${esc(winLabel())}">`;
   if (band) svg += `<rect x="${padL}" width="${W - padL - padR}" y="${y(band[1]).toFixed(1)}" height="${Math.max(2, y(band[0]) - y(band[1])).toFixed(1)}" fill="#e9f6ee"/><line x1="${padL}" x2="${W - padR}" y1="${y(normal).toFixed(1)}" y2="${y(normal).toFixed(1)}" stroke="#8fcfa8" stroke-dasharray="4 4" stroke-width="1"/>`;
   if (large) for (const t of [hi - pad, (hi + lo) / 2, lo + pad]) svg += `<text x="${padL - 6}" y="${y(t) + 4}" text-anchor="end" class="axis">${esc(fmtAxis(key, t))}</text>`;
-  for (const mk of markers) if (mk.i >= start) svg += `<line x1="${x(mk.i)}" x2="${x(mk.i)}" y1="${padT}" y2="${H - padB}" stroke="#734de5" stroke-dasharray="3 3"/>${large ? `<text x="${x(mk.i) + 5}" y="${padT + 10}" class="axis marker">${esc(mk.label)}</text>` : ''}`;
+  for (const mk of markers) if (mk.i >= start) svg += `<line x1="${x(mk.i)}" x2="${x(mk.i)}" y1="${padT + (mk.n ? 22 : 0)}" y2="${H - padB}" stroke="#734de5" stroke-dasharray="3 3"/>${mk.n ? `<circle cx="${x(mk.i)}" cy="${padT + 10}" r="11" fill="#734de5"/><text x="${x(mk.i)}" y="${padT + 14.5}" text-anchor="middle" class="badge-num">${mk.n}</text>` : large ? `<text x="${x(mk.i) + 5}" y="${padT + 10}" class="axis marker">${esc(mk.label)}</text>` : ''}`;
   if (cmp.length) svg += `<polyline points="${line(cmp)}" fill="none" stroke="#b6bdca" stroke-width="${large ? 1.5 : 1}" stroke-dasharray="5 4"/>`;
-  svg += `<polyline points="${line(pts)}" fill="none" stroke="#2663eb" stroke-width="${large ? 2.2 : 1.6}" stroke-linejoin="round" stroke-linecap="round"/>`;
-  if (large && pts.length < 60) for (const [i, v] of pts) svg += `<circle cx="${x(i)}" cy="${y(v)}" r="2.6" fill="#2663eb"/>`;
-  svg += `<circle cx="${x(last[0])}" cy="${y(last[1])}" r="${large ? 4.5 : 3}" fill="#2663eb" stroke="#fff" stroke-width="1.5"/>`;
+  svg += `<polyline points="${line(pts)}" fill="none" stroke="${col}" stroke-width="${large ? 2.4 : 1.8}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  // Days outside the normal band are marked in red so it's visible *when* she left her range.
+  const outside = v => band && (v > band[1] || v < band[0]) && (M[key].risk === 'both' || (M[key].risk === 'up' ? v > band[1] : M[key].risk === 'down' ? v < band[0] : false));
+  for (const [i, v] of pts) { const o = outside(v); if (large && pts.length < 60 || o) svg += `<circle cx="${x(i)}" cy="${y(v)}" r="${large ? 3.2 : 2}" fill="${o ? '#db3d3d' : col}"/>` }
+  svg += `<circle cx="${x(last[0])}" cy="${y(last[1])}" r="${large ? 5 : 3.2}" fill="${col}" stroke="#fff" stroke-width="1.5"/>`;
   if (large) { const w = (W - padL - padR) / Math.max(1, pts.length); for (const [i, v] of pts) svg += `<rect x="${x(i) - w / 2}" y="0" width="${w}" height="${H}" fill="transparent"><title>${esc(fmtDate(dateAt(i), { weekday: 'short', month: 'short', day: 'numeric' }))}: ${esc(fmt(key, v))} ${esc(M[key].unit)}</title></rect>` }
   svg += '</svg>';
   const mid = Math.round((start + N_DAYS - 1) / 2);
   return svg + `<div class="chart-labels" ${large ? `style="padding-left:${padL / W * 100}%"` : ''}><span>${shortDate(dateAt(start))}</span><span>${shortDate(dateAt(mid))}</span><span>${shortDate(dateAt(N_DAYS - 1))}</span></div>`;
 }
 const fmtAxis = (key, v) => key === 'balance' ? `${Math.round(v)}%` : key === 'acwr' ? `${v.toFixed(1)}×` : M[key].dp ? v.toFixed(1) : Math.round(v);
-const legend = () => `<div class="legend"><span><i class="dot red"></i>Outside her normal range</span><span><i class="dot amber"></i>Drifting toward it</span><span><i class="dot green"></i>Improving</span><span><i class="dot gray"></i>Steady</span><span><i class="swatch"></i>Shaded band = normal range</span></div>`;
+const legend = () => `<div class="legend"><span><i class="dot red"></i>Outside her normal range</span><span><i class="dot amber"></i>Drifting toward it</span><span><i class="dot green"></i>Improving</span><span><i class="dot blue"></i>Steady</span><span><i class="swatch"></i>Shaded band = her normal range</span><span><i class="dot red small"></i>Red dots = days outside it</span></div>`;
 
 function windowToggle() {
   return `<div class="segmented" role="group" aria-label="Time window">${Object.keys(WINDOWS).map(w => btn(w, 'window', `filter ${store.window === w ? 'active' : ''}`, `data-value="${w}" aria-pressed="${store.window === w}"`)).join('')}</div>`;
@@ -104,7 +108,7 @@ function windowToggle() {
 
 function trendCard(href, key, s, series) {
   const m = M[key];
-  return `<a class="card trend-card" href="${href}"><span class="trend-top"><strong>${esc(m.name)}</strong><span class="arrow">→</span></span><p class="trend-value"><strong>${esc(fmt(key, s.current))}</strong> <span class="muted small">${esc(m.unit)}</span></p><div>${chip(s.text, TONE[s.tone])}</div>${chart(series, key, { days: M[key].kind === 'test' ? Math.max(winDays(), 42) : winDays(), normal: s.normal, spread: s.spread })}</a>`;
+  return `<a class="card trend-card tone-${s.tone}" href="${href}"><span class="trend-top"><strong>${esc(m.name)}</strong><span class="arrow">→</span></span><p class="trend-value"><strong>${esc(fmt(key, s.current))}</strong> <span class="muted small">${esc(m.unit)}</span></p><div>${chip(s.text, TONE[s.tone])}</div>${chart(series, key, { days: M[key].kind === 'test' ? Math.max(winDays(), 42) : winDays(), normal: s.normal, spread: s.spread, tone: s.tone })}</a>`;
 }
 
 // ---------- layout ----------
@@ -228,7 +232,7 @@ function trendDetailPage(team, p, key, from) {
   return shell(team, `${backTo}<div class="section-head wrap"><div><div class="row wrap"><h1>${p ? '' : 'Team '}${esc(m.name)}</h1>${flagged ? chip('Flagged', 'red') : ''}</div><p class="muted" style="margin-top:8px">${p ? esc(p.name) : esc(teamLabel(team)) + ' · team average'} · ${esc(m.source)}</p></div>${p ? agentBtn(`Ask about ${p.first}’s ${m.name.toLowerCase()}`, `player:${p.teamId}:${p.id}`, `Tell me about her ${m.name.toLowerCase()}`) : agentBtn('Ask about this trend', `team:${team.id}`, `Tell me about team ${m.name.toLowerCase()}`)}</div>
   <div class="row between wrap" style="margin-bottom:20px">${windowToggle()}<span class="muted small">${esc(winLabel())} vs. ${p ? 'her' : 'team'} normal (${shortDate(SEASON_START)} – ${shortDate(dateAt(NORMAL_DAYS - 1))})</span></div>
   <div class="grid4">${cards.map(([l, v]) => `<div class="card metric"><span class="muted small">${esc(l)}</span><strong>${v}</strong></div>`).join('')}</div>
-  <section class="card pad" style="margin-top:20px"><div class="section-head wrap"><h2>${esc(m.name)} · ${esc(winLabel())}</h2><div class="legend"><span><i class="line blue"></i>${p ? esc(p.first) : 'Team average'}</span>${p ? '<span><i class="line gray"></i>Team average</span>' : ''}<span><i class="swatch"></i>${p ? 'Her' : 'Team'} normal range</span>${markers.length ? '<span><i class="line purple"></i>Events</span>' : ''}</div></div>${chart(series, key, { days: m.kind === 'test' ? Math.max(d, 42) : d, normal: s.normal, spread: s.spread, large: true, markers, compare: p ? tSeries(team, key) : null })}<p class="muted small" style="margin-top:8px">Hover over the chart to see each day’s value.</p></section>
+  <section class="card pad" style="margin-top:20px"><div class="section-head wrap"><h2>${esc(m.name)} · ${esc(winLabel())}</h2><div class="legend"><span><i class="line" style="border-color:${TONE_COLOR[s.tone]}"></i>${p ? esc(p.first) : 'Team average'}</span>${p ? '<span><i class="line gray"></i>Team average</span>' : ''}<span><i class="swatch"></i>${p ? 'Her' : 'Team'} normal range</span>${markers.length ? '<span><i class="line purple"></i>Events</span>' : ''}</div></div>${chart(series, key, { days: m.kind === 'test' ? Math.max(d, 42) : d, normal: s.normal, spread: s.spread, tone: s.tone, large: true, markers, compare: p ? tSeries(team, key) : null })}<p class="muted small" style="margin-top:8px">Hover over the chart to see each day’s value.</p></section>
   ${mv ? `<section class="card pad" style="margin-top:20px"><h2>Share of load on ${her} ${mv.side} leg, by movement</h2><p class="muted small" style="margin:6px 0 16px">${esc(winLabel())}. 50% means both legs share the work evenly.</p>${[['Running', mv.running], ['Cutting', mv.cutting], ['Decelerating', mv.decel]].map(([l, v]) => `<div class="zone"><span>${l}</span><span class="bar"><span style="width:${v}%;background:${v >= 60 ? '#db3d3d' : v >= 55 ? '#f0a020' : '#2663eb'}"></span><i class="mid"></i></span><strong>${v}%</strong></div>`).join('')}</section>` : ''}
   <section class="card pad" style="margin-top:20px"><h2>About this metric</h2><p class="muted" style="margin-top:12px">${esc(m.about)}</p><p class="small muted" style="margin-top:10px"><strong>Source:</strong> ${esc(m.source)}${m.flag ? ` · <strong>Flag rule:</strong> ${esc(flagRule(m))}` : ''}</p></section>`);
 }
@@ -245,62 +249,7 @@ function getPlan(p) {
 function ensurePlan(p) { if (!store.plans[p.id]) store.plans[p.id] = getPlan(p) || { title: planTitleFor(p), goal: '', started: TODAY.toISOString(), done: 0, total: 6, items: [] }; return store.plans[p.id] }
 const planName = (p, plan = getPlan(p)) => `${p.first}’s ${(plan?.title || planTitleFor(p)).toLowerCase()}`;
 
-// ---------- agent analysis ----------
-function analysisFor(p) {
-  const fl = flags(p); if (!fl.length) return null;
-  const f = fl[0], d = FLAG_WINDOW, S = k => playerStat(p, k, d), first = p.first, plan = getPlan(p);
-  const pct = k => Math.abs(S(k).pct).toFixed(0);
-  const nextThu = shortDate(new Date(TODAY.getTime() + ((4 - TODAY.getDay() + 7) % 7 || 7) * DAY));
-  const injury = p.statusReason ? p.statusReason.split(' · ')[0].toLowerCase() : null;
-  const note = p.seedNotes.find(n => /midterm|called up|varsity/i.test(n[2]));
-  const fam = ['balance', 'imbalance'].includes(f.key) ? 'balance' : ['hrv', 'rhr', 'recovery', 'readiness'].includes(f.key) ? 'recovery' : f.key === 'sleep' ? 'sleep' : ['cmj', 'peak'].includes(f.key) ? 'strength' : 'workload';
-  const out = { flag: f, also: fl.slice(1), basedOn: [] };
-  const why = (title, evidence, key) => ({ title, evidence, key });
-  if (fam === 'balance') {
-    const mv = movement(p, FLAG_WINDOW), other = mv.side === 'left' ? 'right' : 'left', bal = S('balance'), imb = S('imbalance'), acwr = S('acwr');
-    const peak = Math.max(...seriesOf(p, 'balance').slice(N_DAYS - 28).filter(v => v != null).map(v => mv.side === 'left' ? v : 100 - v));
-    out.summary = `${first} is putting extra load on her ${mv.side} leg, mostly when she cuts and slows down.`;
-    out.detail = `${injury ? `This lines up with her ${injury}. ` : ''}${plan ? `Her ${plan.title.toLowerCase()} is helping slowly: her ${mv.side}-leg share has come down from a peak of ${Math.round(peak)}% to ${Math.round(mv.side === 'left' ? bal.current : 100 - bal.current)}%. ` : ''}Hold her high-speed running at this week’s level while the ${other} side catches up.`;
-    out.why = [why(`Her ${mv.side} leg works hardest when she cuts and decelerates.`, `Running ${mv.running}% · Cutting ${mv.cutting}% · Decelerating ${mv.decel}% on her ${mv.side} leg`, 'balance'),
-      why(`The strength gap between her legs is ${Math.round(imb.current)}%.`, `Wednesday force-plate test · her normal is ${Math.round(imb.normal)}% · return-to-play line is 10%`, 'imbalance'),
-      acwr.current > 1.15 ? why('This week’s load is higher than she’s used to.', `${acwr.current.toFixed(2)}× her 4-week average (safe range 0.8–1.3×)`, 'acwr') : why(`Her overall load is ${S('load').text.toLowerCase()}.`, `${fmt('load', S('load').current)} AU per session vs. ${fmt('load', S('load').normal)} normal`, 'load')];
-    out.steps = [[`Hold high-speed running at this week’s level`, `Cap at about ${Math.round(S('hsr').current / 10) * 10} yd per session for the next 7 days`],
-      [`Add ${other}-leg change-of-direction work`, `2× per week · 3 sets of 6 cuts per side, leading with the ${other} leg · about 15 min`],
-      [`Re-check left / right balance after ${nextThu}`, `Compare her balance after Thursday’s session. Goal: under ${Math.round(Math.max(bal.normal, 100 - bal.normal)) + 3}% on the ${mv.side} leg`]];
-  } else if (fam === 'recovery') {
-    const hrv = S('hrv'), rhr = S('rhr'), load = S('load');
-    out.summary = `${first}’s body isn’t recovering fully between sessions.`;
-    const lead = f.key === 'hrv' ? `Her HRV is ${pct('hrv')}% below her normal` : `Her ${lname(f.key)} is ${pct(f.key)}% ${f.diff > 0 ? 'above' : 'below'} her normal, her HRV is ${hrv.dir === 'flat' ? 'steady' : `${hrv.dir} ${pct('hrv')}%`}`;
-    out.detail = `${lead} and her resting heart rate is up ${Math.round(rhr.current - rhr.normal)} bpm${load.missing ? '' : `, while her training load is ${load.dir === 'flat' ? 'about the same' : load.text.toLowerCase()}`}. That pattern usually points to stress, illness or poor sleep more than training.${note ? ` A staff note says: “${note[2]}”` : ''}`;
-    out.why = [why(hrv.tone === 'bad' ? 'Her HRV has dropped well below her normal.' : hrv.dir === 'down' ? 'Her HRV is lower than usual.' : 'Her HRV is holding steady.', `${fmt('hrv', hrv.current)} ms vs. ${fmt('hrv', hrv.normal)} ms normal (${hrv.text})`, 'hrv'),
-      why(rhr.dir === 'up' ? 'Her resting heart rate is climbing.' : 'Her resting heart rate is steady.', `${fmt('rhr', rhr.current)} bpm vs. ${fmt('rhr', rhr.normal)} bpm normal`, 'rhr'),
-      load.missing ? why('Her recovery score is down too.', `${fmt('recovery', S('recovery').current)} / 100 vs. ${fmt('recovery', S('recovery').normal)} normal`, 'recovery') : why(`Training load isn’t the cause: it’s ${load.dir === 'flat' ? 'steady' : load.text.toLowerCase()}.`, `${fmt('load', load.current)} AU per session vs. ${fmt('load', load.normal)} normal`, 'load')];
-    if (!['hrv', 'rhr'].includes(f.key)) out.why.unshift(why(`Her ${lname(f.key)} is ${S(f.key).text.toLowerCase()}.`, `${fmt(f.key, S(f.key).current)} ${M[f.key].unit} vs. ${fmt(f.key, S(f.key).normal)} normal`, f.key)), out.why = out.why.filter((w, i, arr) => arr.findIndex(x => x.key === w.key) === i).slice(0, 3);
-    out.steps = p.status === 'Out' ? [['Hold return to training until resting HR is back in her normal range', `Her normal is about ${fmt('rhr', rhr.normal)} bpm. Check each morning`], ['Check in on symptoms, sleep and appetite', 'Quick message or call · log it as a note'], ['Plan a 3-day graded return once cleared', 'Day 1 easy 20 min · Day 2 normal training without sprints · Day 3 full']]
-      : [[`Reduce Thursday’s session volume by 20%`, 'Keep intensity the same, cut reps and minutes · revisit after 3 days'], [`Check in with ${first} about sleep, stress and illness`, '5-minute conversation before Wednesday’s session · log it as a note'], ['Re-check HRV and resting HR in 3 days', 'If HRV is still 20%+ below normal, refer her to the team physician']];
-  } else if (fam === 'sleep') {
-    const sl = S('sleep');
-    out.summary = `${first} is sleeping about ${(sl.normal - sl.current).toFixed(1)} hours less per night than usual, and her readiness is slipping.`;
-    out.detail = `She has averaged ${fmt('sleep', sl.current)} hours over the last ${d} days vs. her normal of ${fmt('sleep', sl.normal)}. Short sleep for more than a week slows recovery and raises injury risk.${note ? ` A staff note says: “${note[2]}”` : ''}`;
-    out.why = [why('Her sleep has dropped below her normal range.', `${fmt('sleep', sl.current)} hrs vs. ${fmt('sleep', sl.normal)} hrs normal (${sl.text})`, 'sleep'), why('She’s reporting lower readiness in the mornings.', `${fmt('readiness', S('readiness').current)} / 100 vs. ${fmt('readiness', S('readiness').normal)} normal`, 'readiness'), why('Her overnight recovery score is following it down.', `${fmt('recovery', S('recovery').current)} / 100 vs. ${fmt('recovery', S('recovery').normal)} normal`, 'recovery')];
-    out.steps = [[`Sleep check-in with ${first}`, 'Ask about schedule, stress and screens · log it as a note'], ['Move her morning lift to the afternoon', 'For the next 2 weeks'], ['Watch her readiness before each session', 'If readiness is under 65, switch her to a light day']];
-  } else if (fam === 'strength') {
-    const cmj = S('cmj');
-    out.summary = `${first}’s jump height has dropped ${pct('cmj')}%, a sign of neuromuscular fatigue or lost strength.`;
-    out.detail = `Her countermovement jump averaged ${fmt('cmj', cmj.current)} cm on her latest test vs. ${fmt('cmj', cmj.normal)} cm normal.${injury ? ` She’s currently modified for ${injury}, which may be limiting her lifting.` : ''}`;
-    out.why = [why('Her jump height is well below her normal.', `${fmt('cmj', cmj.current)} cm vs. ${fmt('cmj', cmj.normal)} cm (${cmj.text})`, 'cmj'), S('peak').dir === 'down' ? why('Her top speed is slipping too.', `${fmt('peak', S('peak').current)} mph vs. ${fmt('peak', S('peak').normal)} mph normal`, 'peak') : why('It isn’t from extra training: her load is ' + (S('load').dir === 'flat' ? 'steady' : S('load').text.toLowerCase()) + '.', `${fmt('load', S('load').current)} AU per session vs. ${fmt('load', S('load').normal)} normal`, 'load'), why(S('readiness').dir === 'down' ? 'Morning readiness is lower too.' : 'Morning readiness is steady.', `${fmt('readiness', S('readiness').current)} / 100 vs. ${fmt('readiness', S('readiness').normal)} normal`, 'readiness')];
-    out.steps = [['Retest on force plates Wednesday', 'Countermovement jump, 3 trials · compare to her normal'], ['Cut plyometric volume by a third', 'For 2 weeks · keep the quality reps, drop the volume'], ['Add a 3-week strength block once her back is cleared', '2× per week · hinge and squat focus']];
-  } else {
-    const keys = fl.filter(x => x.category === 'Workload').map(x => x.key).filter(k => k !== 'acwr').slice(0, 2), acwr = S('acwr');
-    out.summary = `${first}’s workload has climbed fast: ${M[keys[0] || f.key].name.toLowerCase()} is up ${pct(keys[0] || f.key)}% vs. her normal.`;
-    out.detail = `Big jumps in running volume over a few weeks are linked to soft-tissue injuries, especially hamstrings. Her workload ratio is ${acwr.current.toFixed(2)}×.${note ? ` A staff note says: “${note[2]}”` : ''}`;
-    out.why = keys.map(k => why(`Her ${M[k].name.toLowerCase()} is ${S(k).text.toLowerCase()}.`, `${fmt(k, S(k).current)} ${M[k].unit} vs. ${fmt(k, S(k).normal)} normal`, k)).concat([why(acwr.current > 1.3 ? 'This week is a spike compared with her past month.' : 'The increase has been gradual, so her workload ratio is still in range.', `${acwr.current.toFixed(2)}× her 4-week average (safe range 0.8–1.3×)`, 'acwr')]);
-    out.steps = [[`Cap high-speed running near her normal`, `About ${Math.round(S('hsr').normal / 10) * 10} yd per session for the next week`], ['Add a recovery day after Friday’s match', 'Pool or bike, 20–30 min, no running'], ['Re-check her workload ratio next Tuesday', 'Target 0.8–1.3×']];
-  }
-  out.steps = out.steps.map(([text, detail], i) => ({ id: `${fam}-${i}`, text, detail }));
-  out.family = fam;
-  return out;
-}
+// Agent analysis lives in agent.js
 
 function stepInPlan(p, step) { const plan = getPlan(p); return plan?.items.find(it => it.stepId === step.id || it.text === step.text) }
 
@@ -331,15 +280,34 @@ function playerPage(team, p, from) {
 function analysisPage(team, p) {
   const an = analysisFor(p);
   if (!an) return shell(team, `${back(playerHref(p), p.name)}<section class="card pad"><h1>No active flag</h1><p class="muted" style="margin-top:10px">${esc(p.first)} has no metrics outside her normal range, so there’s nothing for the Agent to analyze right now.</p></section>`);
-  const h = flagHeadline(p, an.flag), plan = getPlan(p), dismissed = store.dismissed[p.id] || [];
+  const h = an.headline || flagHeadline(p, an.flag), plan = getPlan(p), dismissed = store.dismissed[p.id] || [];
   const pTitle = plan?.title || planTitleFor(p);
-  return shell(team, `${back(playerHref(p), p.name)}<div class="page-heading"><h1>✦ Agent analysis</h1><p class="muted">${esc(p.name)} · ${esc(h.title)} · ${esc(windowNote)}</p></div>
-  <div class="detail-grid"><div class="stack"><section class="card pad"><div class="upper">Summary</div><h2 style="margin-top:12px">${esc(an.summary)}</h2><p class="muted" style="margin-top:12px">${esc(an.detail)}</p>${an.also.length ? `<p class="small muted" style="margin-top:12px">Also considered: ${an.also.map(x => esc(flagShort(p, x))).join(' · ')}</p>` : ''}
-  <div class="feedback">${ui.feedbackOpen ? `<form id="feedback-form" class="stack" style="gap:10px"><label class="small"><strong>What’s off about this analysis?</strong><textarea class="input" name="text" rows="3" placeholder="e.g. Her hamstring was cleared last week; the imbalance is from a new boot." required></textarea></label><div class="row">${'<button class="btn small">Send feedback</button>'}${btn('Cancel', 'feedback-cancel', 'btn small secondary')}</div></form>` : `<span class="small muted">Generated ${fmtDate(TODAY)}, 7:15 AM from ${an.why.length} data sources. Was this right?</span><span class="row">${btn('👍 Helpful', 'feedback-yes', 'btn small secondary')}${btn('Something’s off', 'feedback-no', 'btn small secondary')}</span>`}</div></section>
-  <section class="card pad"><h2>Recommended next steps</h2><p class="muted small" style="margin-top:6px">Adding a step puts it in <strong>${esc(planName(p))}</strong>${plan ? '' : ' (we’ll start the plan for you)'}. You can edit or remove it there.</p>${an.steps.map((s, i) => { const added = stepInPlan(p, s), dis = dismissed.includes(s.id); return dis ? `<div class="step dismissed"><span class="muted small">Dismissed: ${esc(s.text)}</span>${btn('Restore', 'restore-step', 'link small', `data-step="${s.id}"`)}</div>` : `<div class="step"><div><strong>${i + 1}. ${esc(s.text)}</strong><p class="muted small" style="margin-top:4px">${esc(s.detail)}</p></div><div class="step-actions">${added ? `${chip('Added ✓', 'green')} ${a(playerHref(p, '/plan', 'analysis'), 'View plan', 'link small')}` : `${btn(`Add to ${esc(pTitle.toLowerCase())}`, 'add-step', 'btn small', `data-step="${s.id}"`)}${btn('Dismiss', 'dismiss-step', 'link small muted', `data-step="${s.id}" aria-label="Dismiss: ${esc(s.text)}"`)}`}</div></div>` }).join('')}</section></div>
-  <div class="stack"><h2>Why the Agent thinks this</h2>${an.why.map(w => `<a class="card pad why-card" href="${playerHref(p, `/trends/${w.key}`, 'analysis')}"><h3>${esc(w.title)}</h3><p class="muted" style="margin-top:10px">${esc(w.evidence)}</p><span class="see">See the data: ${esc(M[w.key].name)} →</span></a>`).join('')}${agentBtn(`Ask a follow-up about ${p.first}`, `player:${p.teamId}:${p.id}`)}</div></div>`);
+  const trendHref = k => playerHref(p, `/trends/${k}`, 'analysis');
+  const g = an.glance || {}, risk = an.risk || { level: 'Moderate', text: '' };
+  const riskColor = { High: 'red', Elevated: 'amber', Moderate: '' }[risk.level] ?? '';
+  // Plain words instead of arrows: an up-arrow could be misread as 'the number went up'.
+  const dir = { worse: ['Getting worse', 'tone-text-bad'], better: ['Improving', 'tone-text-good'], steady: ['Holding steady', ''] }[g.trend] || ['Holding steady', ''];
+  const likeColor = { Likely: 'red', Possible: 'amber', Unlikely: '' };
+  const tile = (label, body) => `<div class="card metric glance"><span class="upper">${label}</span>${body}</div>`;
+  const glance = `<div class="grid4 glance-row">
+    ${tile('Risk', `<div style="margin:10px 0 6px">${chip(risk.level, riskColor)}</div><p class="small muted">${esc(risk.text)}</p>`)}
+    ${tile('Started', `<strong>${g.started ? esc(shortDate(g.started)) : '—'}</strong><p class="small muted">${g.daysAgo != null ? `${g.daysAgo} day${g.daysAgo === 1 ? '' : 's'} ago` : 'Start date unknown'}</p>`)}
+    ${tile('Direction', `<strong class="${dir[1]}">${dir[0]}</strong><p class="small muted">${esc((g.trendText || '').replace(/^[^:]*:\s*/, ''))}<br>Last 7 days vs. the 7 before</p>`)}
+    ${tile('Confidence', `<strong>${esc(g.confidence || '—')}</strong><p class="small muted">${esc(g.confidenceWhy || '')}</p>`)}</div>`;
+  const tl = an.timeline, tlStat = tl ? playerStat(p, tl.key, FLAG_WINDOW) : null;
+  const timelineCard = tl ? `<section class="card pad"><div class="section-head wrap"><h2>How it developed</h2>${a(trendHref(tl.key), 'See the full trend →', 'link small')}</div><p class="muted small" style="margin:-10px 0 8px">${esc(M[tl.key].name)} · last ${tl.days || 42} days · shaded band is her normal range</p>
+    ${chart(seriesOf(p, tl.key), tl.key, { days: tl.days || 42, large: true, W: 620, H: 300, normal: tlStat.normal, spread: tlStat.spread, tone: an.flag.tone, markers: tl.events.map(e => ({ i: e.i, n: e.n, label: e.title })) })}
+    <ol class="events">${tl.events.map(e => `<li><span class="num">${e.n}</span><div><span class="small muted">${esc(shortDate(e.date))}</span><strong>${esc(e.title)}</strong>${e.detail ? `<p class="muted small">${esc(e.detail)}</p>` : ''}</div></li>`).join('')}</ol></section>` : '';
+  const causesCard = `<section class="card pad"><h2>Possible causes</h2><p class="muted small" style="margin-top:6px">The Agent checked these explanations against her data. Unlikely ones are shown so you can see what was ruled out.</p>${(an.causes || []).map(c => `<div class="cause ${c.likelihood === 'Unlikely' ? 'unlikely' : ''}"><div class="cause-chip">${chip(c.likelihood, likeColor[c.likelihood])}</div><div><strong>${esc(c.title)}</strong><p class="muted small" style="margin-top:4px">${esc(c.evidence)}</p>${c.key && M[c.key] ? a(trendHref(c.key), `See the data: ${esc(M[c.key].name)} →`, 'link small') : ''}</div></div>`).join('')}</section>`;
+  const mattersCard = `<section class="card pad"><h2>Why it matters</h2><p class="muted" style="margin-top:10px">${esc(an.matters || '')}</p>${an.watch?.length ? `<p class="upper" style="margin:18px 0 8px">Escalate if</p><ul class="watch">${an.watch.map(w => `<li><span aria-hidden="true">⚠</span>${esc(w)}</li>`).join('')}</ul>` : ''}<p class="tiny muted" style="margin-top:12px">Escalation thresholds are suggestions; follow your medical staff’s protocol.</p></section>`;
+  const stepsCard = `<section class="card pad"><h2>Recommended next steps</h2><p class="muted small" style="margin-top:6px">Adding a step puts it in <strong>${esc(planName(p))}</strong>${plan ? '' : ' (we’ll start the plan for you)'}. You can edit or remove it there.</p>${an.steps.map((s, i) => { const added = stepInPlan(p, s), dis = dismissed.includes(s.id); return dis ? `<div class="step dismissed"><span class="muted small">Dismissed: ${esc(s.text)}</span>${btn('Restore', 'restore-step', 'link small', `data-step="${s.id}"`)}</div>` : `<div class="step"><div><strong>${i + 1}. ${esc(s.text)}</strong><p class="muted small" style="margin-top:4px">${esc(s.detail)}</p>${s.why ? `<p class="small step-why"><strong>Why this helps:</strong> ${esc(s.why)}</p>` : ''}${s.recheck ? `<div style="margin-top:8px">${chip(`↻ ${s.recheck}`, 'purple')}</div>` : ''}</div><div class="step-actions">${added ? `${chip('Added ✓', 'green')} ${a(playerHref(p, '/plan', 'analysis'), 'View plan', 'link small')}` : `${btn(`Add to ${esc(pTitle.toLowerCase())}`, 'add-step', 'btn small', `data-step="${s.id}"`)}${btn('Dismiss', 'dismiss-step', 'link small muted', `data-step="${s.id}" aria-label="Dismiss: ${esc(s.text)}"`)}`}</div></div>` }).join('')}</section>`;
+  const compareCard = `<section class="card pad"><h2>Compared with her normal and the team</h2><p class="muted small" style="margin-top:6px">Last ${FLAG_WINDOW} days. Mini charts show the last 28 days.</p><div class="table-scroll"><table class="compare"><thead><tr><th>Metric</th><th>Last ${FLAG_WINDOW} days</th><th>Her normal</th><th>Team</th><th>Change</th><th class="spark-col">28 days</th></tr></thead><tbody>${(an.related || []).filter(k => M[k]).map(k => { const s = playerStat(p, k, FLAG_WINDOW), ts = teamStat(team, k, FLAG_WINDOW); return `<tr><td>${a(trendHref(k), esc(M[k].name), 'link small')}</td><td><strong>${esc(fmt(k, s.current))}</strong> <span class="tiny muted">${esc(M[k].unit)}</span></td><td>${esc(fmt(k, s.normal))}</td><td>${esc(fmt(k, ts.current))}</td><td>${chip(s.text, TONE[s.tone])}</td><td class="spark-col">${chart(seriesOf(p, k), k, { days: 28, normal: s.normal, spread: s.spread, tone: s.tone, H: 40 }).replace(/<div class="chart-labels"[\s\S]*$/, '')}</td></tr>` }).join('')}</tbody></table></div></section>`;
+  const feedbackCard = `<section class="card pad"><p class="small"><strong>Based on:</strong> <span class="muted">${esc(an.dataUsed || '')}</span></p><div class="feedback">${ui.feedbackOpen ? `<form id="feedback-form" class="stack" style="gap:10px"><label class="small"><strong>What’s off about this analysis?</strong><textarea class="input" name="text" rows="3" placeholder="e.g. Her hamstring was cleared last week; the imbalance is from a new boot." required></textarea></label><div class="row"><button class="btn small">Send feedback</button>${btn('Cancel', 'feedback-cancel', 'btn small secondary')}</div></form>` : `<span class="small muted">Generated ${esc(fmtDate(TODAY))}, 7:15 AM. Was this right?</span><span class="row">${btn('👍 Helpful', 'feedback-yes', 'btn small secondary')}${btn('Something’s off', 'feedback-no', 'btn small secondary')}</span>`}</div></section>`;
+  return shell(team, `${back(playerHref(p), p.name)}<div class="section-head wrap analysis-head"><div><h1>✦ Agent analysis</h1><p class="muted" style="margin-top:8px">${esc(p.name)} · ${esc(h.title)} · ${esc(windowNote)}</p></div><div class="row wrap">${btn('Copy summary for staff', 'share', 'btn secondary')}${agentBtn(`Ask a follow-up about ${p.first}`, `player:${p.teamId}:${p.id}`)}</div></div>
+  ${glance}
+  <div class="detail-grid" style="margin-top:24px"><div class="stack"><section class="card pad"><div class="upper">Summary</div><h2 style="margin-top:12px">${esc(an.summary)}</h2><p class="muted" style="margin-top:12px">${esc(an.detail)}</p>${an.also?.length ? `<p class="small" style="margin-top:14px">Also outside her normal: ${an.also.map(x => a(trendHref(x.key), esc(flagShort(p, x)), 'chip red linkchip')).join(' ')}</p>` : ''}</section>${timelineCard}${causesCard}${mattersCard}</div>
+  <div class="stack">${stepsCard}${compareCard}${feedbackCard}</div></div>`);
 }
-
 function planPage(team, p, from) {
   const plan = getPlan(p);
   const backTo = from === 'analysis' ? back(playerHref(p, '/analysis'), 'Agent analysis') : back(playerHref(p), p.name);
@@ -510,6 +478,12 @@ const ACTIONS = {
   'add-step': b => { const p = curPlayer(), step = analysisFor(p).steps.find(s => s.id === b.dataset.step); addStepToPlan(p, step) },
   'dismiss-step': b => { const p = curPlayer(); (store.dismissed[p.id] ||= []).push(b.dataset.step); save(); render(); toast('Recommendation dismissed.', [['Undo', () => { store.dismissed[p.id] = store.dismissed[p.id].filter(x => x !== b.dataset.step); save(); render() }]]) },
   'restore-step': b => { const p = curPlayer(); store.dismissed[p.id] = (store.dismissed[p.id] || []).filter(x => x !== b.dataset.step); save(); render() },
+  share: () => {
+    const text = analysisFor(curPlayer())?.shareText || '';
+    const done = () => toast('Summary copied. Paste it into an email or the staff chat.');
+    const fallback = () => { const t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;opacity:0;left:-9999px'; document.body.append(t); t.select(); try { document.execCommand('copy'); done() } catch { toast('Couldn’t copy automatically. Select and copy the summary manually.') } t.remove() };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  },
   'feedback-yes': () => { const p = curPlayer(); store.feedback.push({ pid: p.id, helpful: true, at: nowStamp() }); save(); toast('Thanks, that helps the Agent learn what’s useful.') },
   'feedback-no': () => { ui.feedbackOpen = true; render(); $('#feedback-form textarea')?.focus() },
   'feedback-cancel': () => { ui.feedbackOpen = false; render() },

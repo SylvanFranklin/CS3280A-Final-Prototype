@@ -234,7 +234,10 @@ function stat(series, key, days, end = N_DAYS - 1) {
   const m = M[key];
   const normalVals = series.slice(0, NORMAL_DAYS);
   const recentVals = series.slice(Math.max(0, end + 1 - days), end + 1);
-  const normal = mean(normalVals), spread = sd(normalVals), current = mean(recentVals);
+  const normal = mean(normalVals), spread = sd(normalVals);
+  // The workload ratio is already a rolling 7-day ÷ 28-day measure, so use its latest value rather than averaging it again.
+  let current = mean(recentVals);
+  if (key === 'acwr') { const r = recentVals.filter(v => v != null); current = r.length ? r[r.length - 1] : null }
   let latestIdx = -1; for (let i = end; i >= 0; i--) if (series[i] != null) { latestIdx = i; break }
   const latest = latestIdx >= 0 ? series[latestIdx] : null;
   if (current == null || normal == null) return { key, normal, spread, current: null, latest, latestIdx, missing: true, tone: 'neutral', text: 'No recent data' };

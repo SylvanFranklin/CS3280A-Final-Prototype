@@ -91,3 +91,36 @@ fieldset{border:0;padding:0;margin:0;display:grid;gap:8px}
 .detail-grid{align-items:start}
 .spark.large{margin-top:4px}
 .spark .axis{font-size:12px}
+.dot.blue{background:#2663eb}
+.dot.small{width:7px;height:7px}
+.trend-card{border-top:4px solid transparent}
+.trend-card.tone-bad{border-top-color:#db3d3d}
+.trend-card.tone-watch{border-top-color:#f0a020}
+.trend-card.tone-good{border-top-color:#17995c}
+.spark .badge-num{font-size:13px;font-weight:700;fill:#fff}
+
+/* ---------- agent analysis (rich) ---------- */
+.analysis-head{align-items:flex-start}
+.glance-row .glance{padding:18px 20px}
+.glance strong{font-size:22px;margin:10px 0 4px}
+.events{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:12px}
+.events li{display:flex;gap:12px;align-items:flex-start}
+.events .num{flex:none;width:24px;height:24px;border-radius:50%;background:#734de5;color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;margin-top:2px}
+.events li>div{display:grid;gap:2px}
+.cause{display:flex;gap:14px;padding:16px 0;border-top:1px solid #eef0f3;align-items:flex-start}
+.cause:first-of-type{margin-top:12px}
+.cause-chip{flex:none;width:76px}
+.cause.unlikely strong{color:#667085}
+.cause .link{display:inline-block;margin-top:6px}
+.watch{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.watch li{display:flex;gap:10px;background:#fff8ec;color:#7a4b00;border-radius:10px;padding:10px 12px;font-size:14px}
+.step-why{margin-top:8px;color:#454d5e}
+.table-scroll{overflow-x:auto;margin-top:14px;-webkit-overflow-scrolling:touch}
+.compare{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+.compare th{text-align:left;font-size:12px;color:#8b94a5;font-weight:700;padding:0 10px 10px 0;white-space:nowrap}
+.compare td{padding:10px 10px 10px 0;border-top:1px solid #eef0f3;vertical-align:middle;white-space:nowrap}
+.compare .spark-col{width:110px}
+.compare .spark{margin-top:0;width:110px}
+@media(max-width:950px){.glance-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.glance-row{grid-template-columns:repeat(2,minmax(0,1fr))}.cause-chip{width:auto}.cause{flex-direction:column;gap:8px}}
+.tone-text-bad{color:#db3d3d}.tone-text-good{color:#17995c}
