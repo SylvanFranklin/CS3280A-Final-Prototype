@@ -8,17 +8,17 @@ Open `index.html` in a modern browser, or serve the folder with `python3 -m http
 
 ## Prototype scope
 
-Sign in with any email and password, or choose the single sign-on button. Both enter the demo; there is no authentication service. Navigate through team selection, dashboard, roster, flags, team and player trends, analysis, search, and the agent overlay. Search, filters, notes, and plan actions work locally; notes and plan changes persist in the browser. The agent returns predefined demo responses and does not call an AI service. All data is illustrative and should not be used for real athlete decisions.
+Sign in with any valid email and a password of 6+ characters (or single sign-on). There is no real authentication service. All athlete data is generated sample data and should not be used for real decisions.
 
-The Figma file links every player to Amelia Hall's example profile and every trend in each category to a shared detail screen. The app identifies those shared examples when displaying them. Both team choices follow the original prototype's shared dashboard and roster data.
+- **Per-athlete data.** `data.js` generates a day-by-day season (Aug 10 – Nov 3, 2026) for all 52 Varsity and JV athletes from a seed of each name: GPS workload, heart-rate zones, insole left/right balance, weekly force-plate tests, sleep, HRV, resting HR and wellness. Matches, rest days, injuries (Out/Modified) and an unsynced device are reflected in the data.
+- **Computed flags.** Flags aren't hard-coded: SmartData compares each athlete's last 7 days with her own normal (Aug 10 – Sep 20) using per-metric rules. A few athletes have scripted storylines (e.g. Amelia Hall's left-leg compensation after a right hamstring strain) that push them outside that range.
+- **Agent analysis.** Built from each flagged athlete's own numbers, with three "Why" findings that link to the matching trend, and recommended steps that can be added to her plan, dismissed, or given feedback.
+- **Plans and notes** are per athlete, with confirmation and undo, a plan page, session logging, and custom steps. Plans, notes, reviews and new teams save in the browser (Menu → Reset demo data clears them).
+- **Agent chat** keeps the player or team context it was opened from. It answers from the sample data with simple rules; it does not call an AI service.
+- **URL routing.** Every page has its own address (`#/varsity/p/amelia-hall/analysis`), so browser back, refresh and bookmarks work.
 
-## Figma connection map
+## Files
 
-- Login → team selection; team selection → dashboard, menu, agent, or login.
-- Dashboard → roster, flags, team trends, team trend detail, player profile, search, menu, and agent.
-- Team trends → team trend detail; flags and roster → player profile.
-- Player profile → player trends, player trend detail, and analysis; analysis → player trend detail and agent.
-- Player trends → player trend detail; trend details return to their respective trend lists.
-- Menu → dashboard, teams, roster, flags, team trends, agent, and login; search → player profile or roster; agent → flags.
-
-Page 2 of the Figma file is empty. Some visible controls in the design have no prototype connection; the app supplies local demo behavior where practical.
+- `data.js`: sample data generator, metric definitions and flag logic
+- `app.js`: pages, routing, Agent analysis and chat, plans and notes
+- `styles.css`: styles
