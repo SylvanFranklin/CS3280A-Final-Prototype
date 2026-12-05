@@ -157,3 +157,15 @@ details.step-why summary::-webkit-details-marker{display:none}
 details.step-why summary::before{content:'▸ '}
 details.step-why[open] summary::before{content:'▾ '}
 details.step-why p{margin-top:6px;color:#454d5e}
+/* ---------- fork C: "This week" follow-ups + plan item meta ---------- */
+.week-day{margin:16px 0 4px}
+.week-item{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #eef0f3}
+.week-day+.week-item{border-top:0}
+.week-item a{display:flex;flex-direction:column;gap:2px;min-width:0}
+.week-item a:hover strong{text-decoration:underline}
+.week-item input{width:18px;height:18px;flex:none}
+.week-icon{width:18px;text-align:center;flex:none;color:#734de5;font-size:14px}
+.week-icon.review{color:#db3d3d}.week-icon.sync{color:#c27400}
+.week-item .chip{margin-left:4px;padding:2px 8px}
+.plan-meta{gap:8px;margin-top:8px}
+.week-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap}

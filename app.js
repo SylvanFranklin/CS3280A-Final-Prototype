@@ -40,7 +40,24 @@ const winLabel = () => store.window === 'Season' ? 'season to date' : `last ${st
 const flagCache = new Map();
 const flags = p => { if (!flagCache.has(p.id)) flagCache.set(p.id, flagsFor(p)); return flagCache.get(p.id) };
 const isReviewed = p => { const f = flags(p)[0]; return f && store.reviewed[p.id]?.key === f.key };
-const priority = f => f.category === 'Injury' || f.severity >= 1.5 ? 'High' : 'Medium';
+/**
+ * One shared concern ranking, used by the dashboard, Flags page, player page,
+ * Agent analysis and chat so they all say the same word in the same order.
+ * Level comes from how far outside normal her worst metric is; a leg strength
+ * gap over the 10% return-to-play line always makes a balance flag High.
+ */
+const CONCERN_RANK = { High: 3, Elevated: 2, Moderate: 1 };
+const CONCERN_COLOR = { High: 'red', Elevated: 'amber', Moderate: '' };
+function concernOf(p) {
+  const fl = flags(p); if (!fl.length) return null;
+  const sev = Math.max(...fl.map(x => x.severity));
+  let level = sev >= 2 ? 'High' : sev >= 1.4 ? 'Elevated' : 'Moderate';
+  if (['balance', 'imbalance'].includes(fl[0].key) && fl.some(x => x.key === 'imbalance' && x.current >= 10)) level = 'High';
+  return { level, rank: CONCERN_RANK[level], sev, out: p.status === 'Out' };
+}
+// Reviewed last; then higher concern; at the same level, players already Out (being managed) go below active ones.
+const byConcern = (x, y) => { const a = concernOf(x), b = concernOf(y); return isReviewed(x) - isReviewed(y) || b.rank - a.rank || a.out - b.out || b.sev - a.sev };
+const concernChips = p => { const c = concernOf(p); return `${chip(c.level, CONCERN_COLOR[c.level])}${c.out ? ` ${chip('Out', 'red')}` : ''}` };
 const teamSeriesCache = new Map();
 const tSeries = (team, key) => { const k = team.id + key; if (!teamSeriesCache.has(k)) teamSeriesCache.set(k, teamSeries(team, key)); return teamSeriesCache.get(k) };
 const teamStat = (team, key, days) => stat(tSeries(team, key), key, days);
@@ -90,9 +107,20 @@ function chart(series, key, { days = winDays(), normal, spread, large = false, m
   for (const mk of markers) if (mk.i >= start) svg += `<line x1="${x(mk.i)}" x2="${x(mk.i)}" y1="${padT + (mk.n ? 22 : 0)}" y2="${H - padB}" stroke="#734de5" stroke-dasharray="3 3"/>${mk.n ? `<circle cx="${x(mk.i)}" cy="${padT + 10}" r="11" fill="#734de5"/><text x="${x(mk.i)}" y="${padT + 14.5}" text-anchor="middle" class="badge-num">${mk.n}</text>` : large ? `<text x="${x(mk.i) + 5}" y="${padT + 10}" class="axis marker">${esc(mk.label)}</text>` : ''}`;
   if (cmp.length) svg += `<polyline points="${line(cmp)}" fill="none" stroke="#b6bdca" stroke-width="${large ? 1.5 : 1}" stroke-dasharray="5 4"/>`;
   svg += `<polyline points="${line(pts)}" fill="none" stroke="${col}" stroke-width="${large ? 2.4 : 1.8}" stroke-linejoin="round" stroke-linecap="round"/>`;
-  // Days outside the normal band are marked in red so it's visible *when* she left her range.
-  const outside = v => band && (v > band[1] || v < band[0]) && (M[key].risk === 'both' || (M[key].risk === 'up' ? v > band[1] : M[key].risk === 'down' ? v < band[0] : false));
-  for (const [i, v] of pts) { const o = outside(v); if (large && pts.length < 60 || o) svg += `<circle cx="${x(i)}" cy="${y(v)}" r="${large ? 3.2 : 2}" fill="${o ? '#db3d3d' : col}"/>` }
+  // Red dots mark genuinely unusual days: more than 2 standard deviations from normal in the risky
+  // direction. Session metrics are compared with the normal for the same kind of day, because match
+  // days are naturally bigger than training days (otherwise every match would show as a red dot).
+  let typed = null;
+  if (normal != null && M[key].kind === 'session') {
+    const g = {}; for (let i = 0; i < NORMAL_DAYS; i++) if (series[i] != null) (g[dayType(i)] ||= []).push(series[i]);
+    typed = Object.fromEntries(Object.entries(g).map(([t, arr]) => [t, { m: mean(arr), s: sd(arr) }]));
+  }
+  const limits = i => {
+    const t = typed?.[dayType(i)], m = t ? t.m : normal, s = t ? t.s : spread || 0;
+    if (m == null) return null; const w = Math.max(2 * s, Math.abs(m) * 0.04); return [m - w, m + w];
+  };
+  const outside = (i, v) => { const L = limits(i), r = M[key].risk; if (!L) return false; const hi = v > L[1], lo = v < L[0]; return r === 'both' ? hi || lo : r === 'up' ? hi : r === 'down' ? lo : false };
+  for (const [i, v] of pts) { const o = outside(i, v); if (large && pts.length < 60 || o) svg += `<circle cx="${x(i)}" cy="${y(v)}" r="${large ? 3.2 : 2}" fill="${o ? '#db3d3d' : col}"/>` }
   svg += `<circle cx="${x(last[0])}" cy="${y(last[1])}" r="${large ? 5 : 3.2}" fill="${col}" stroke="#fff" stroke-width="1.5"/>`;
   if (large) { const w = (W - padL - padR) / Math.max(1, pts.length); for (const [i, v] of pts) svg += `<rect x="${x(i) - w / 2}" y="0" width="${w}" height="${H}" fill="transparent"><title>${esc(fmtDate(dateAt(i), { weekday: 'short', month: 'short', day: 'numeric' }))}: ${esc(fmt(key, v))} ${esc(M[key].unit)}</title></rect>` }
   svg += '</svg>';
@@ -100,7 +128,7 @@ function chart(series, key, { days = winDays(), normal, spread, large = false, m
   return svg + `<div class="chart-labels" ${large ? `style="padding-left:${padL / W * 100}%"` : ''}><span>${shortDate(dateAt(start))}</span><span>${shortDate(dateAt(mid))}</span><span>${shortDate(dateAt(N_DAYS - 1))}</span></div>`;
 }
 const fmtAxis = (key, v) => key === 'balance' ? `${Math.round(v)}%` : key === 'acwr' ? `${v.toFixed(1)}×` : M[key].dp ? v.toFixed(1) : Math.round(v);
-const legend = () => `<div class="legend"><span><i class="dot red"></i>Outside her normal range</span><span><i class="dot amber"></i>Drifting toward it</span><span><i class="dot green"></i>Improving</span><span><i class="dot blue"></i>Steady</span><span><i class="swatch"></i>Shaded band = her normal range</span><span><i class="dot red small"></i>Red dots = days outside it</span></div>`;
+const legend = () => `<div class="legend"><span><i class="dot red"></i>Outside her normal range</span><span><i class="dot amber"></i>Drifting toward it</span><span><i class="dot green"></i>Improving</span><span><i class="dot blue"></i>Steady</span><span><i class="swatch"></i>Shaded band = her normal range</span><span><i class="dot red small"></i>Red dots = unusual days</span></div>`;
 
 function windowToggle() {
   return `<div class="segmented" role="group" aria-label="Time window">${Object.keys(WINDOWS).map(w => btn(w, 'window', `filter ${store.window === w ? 'active' : ''}`, `data-value="${w}" aria-pressed="${store.window === w}"`)).join('')}</div>`;
@@ -148,7 +176,7 @@ function dashboardPage(team) {
   if (!team.players.length) return shell(team, `${back('#/teams', 'All teams')}<section class="card pad empty-state"><h1>${esc(teamLabel(team))}</h1><p class="muted" style="margin:12px 0 20px">This team is connected but SmartData hasn’t received any data yet. Data from ${esc(team.sources.join(', ') || 'your devices')} will appear here after the first sync, usually overnight.</p><div class="row wrap">${btn('Check for data now', 'custom-sync', 'btn')}${btn('Remove team', 'remove-team', 'btn secondary', `data-team="${team.id}"`)}</div></section>`);
   const ps = team.players, n = ps.length;
   const count = s => ps.filter(p => p.status === s).length;
-  const flagged = ps.filter(p => flags(p).length).sort((x, y) => isReviewed(x) - isReviewed(y) || flags(y)[0].severity - flags(x)[0].severity);
+  const flagged = ps.filter(p => flags(p).length).sort(byConcern);
   const stale = ps.filter(p => p.stale && !syncedIds.has(p.id));
   const d = winDays();
   const cards = ['distance', 'load', 'sleep', 'hrv'].map(k => trendCard(teamHref(team, `/trends/${k}`), k, teamStat(team, k, d), tSeries(team, k))).join('');
@@ -156,15 +184,53 @@ function dashboardPage(team) {
   <section class="card pad"><div class="section-head"><div><h1>${esc(team.name)} · ${esc(team.level)}</h1><p class="muted">Fall 2026 season · ${n} players · Data synced ${esc(team.lastSync.toLowerCase())}</p></div>${a(teamHref(team, '/roster'), 'View all players →')}</div>
   <div class="upper">Availability today</div><div class="row" style="margin-top:12px"><div class="stackbar" aria-hidden="true"><span style="width:${count('Full go') / n * 100}%;background:#17995c"></span><span style="width:${count('Modified') / n * 100}%;background:#f0a020"></span><span style="width:${count('Out') / n * 100}%;background:#db3d3d"></span></div></div>
   <div class="row wrap small" style="margin-top:10px;gap:18px">${a(teamHref(team, '/roster?status=Full go'), `<strong>${count('Full go')}</strong> full go`, 'plain')}${a(teamHref(team, '/roster?status=Modified'), `<strong>${count('Modified')}</strong> modified`, 'plain')}${a(teamHref(team, '/roster?status=Out'), `<strong>${count('Out')}</strong> out`, 'plain')}</div></section>
-  ${stale.length ? `<div class="warn"><span>⚠ ${stale.length === 1 ? `${esc(stale[0].name)}’s wearable hasn’t` : `${stale.length} wearables haven’t`} synced since ${shortDate(stale[0].stale)}. Her recent data is missing.</span>${a(playerHref(stale[0], '', 'dashboard'), 'Review →')}</div>` : ''}
+  ${weekCard(team)}
   <section class="card list-card"><div class="section-head" style="padding:24px 28px;margin:0"><div class="row wrap"><h2>Flagged players</h2>${chip(`${flagged.length} flagged`, flagged.length ? 'red' : 'green')}</div>${a(teamHref(team, '/flags'), 'See all →')}</div>${flagged.length ? flagged.slice(0, 4).map(p => playerRow(p, 'flag', 'dashboard')).join('') : '<p class="empty">No one is outside her normal range this week.</p>'}${flagged.length > 4 ? `<div class="list-foot">${a(teamHref(team, '/flags'), `+ ${flagged.length - 4} more flagged`)}</div>` : ''}</section></div>
   <section><div class="section-head wrap"><div class="row wrap"><h2>Team trends</h2>${a(teamHref(team, '/trends'), 'View all →')}</div>${agentBtn('Ask about the team', `team:${team.id}`)}</div><div class="row between wrap" style="margin-bottom:16px">${windowToggle()}<span class="muted small">Team average, ${esc(winLabel())}</span></div><div class="trends-grid">${cards}</div><div style="margin-top:16px">${legend()}</div></section></div>`);
+}
+
+// ---------- "This week": follow-ups due, built from flags, plans, matches and syncing ----------
+function weekItems(team) {
+  const today = N_DAYS - 1, out = [], toReview = [];
+  // Walk players in concern order so names within each day match the Flagged players list (the final sort is stable).
+  for (const p of [...team.players].filter(x => flags(x).length || x.stale).sort(byConcern).concat(team.players.filter(x => !flags(x).length && !x.stale))) {
+    const fl = flags(p);
+    // (a) plan steps with a re-check / due date (overdue ones show under Today)
+    for (const it of store.plans[p.id]?.items || []) if (it.due && !it.done) {
+      const di = dayIndex(it.due);
+      out.push({ day: Math.max(today, di), overdue: di < today, order: 1, kind: 'step', pid: p.id, id: it.id, text: `${p.first}: ${it.text}`, sub: [it.owner, it.recheck].filter(Boolean).join(' · '), href: playerHref(p, '/plan', 'dashboard') });
+    }
+    // (b) flags nobody has reviewed yet
+    if (fl.length && !isReviewed(p)) toReview.push(p);
+    // (c) availability call for the next match, for flagged players who are still active
+    if (fl.length && p.status !== 'Out') { const mt = analysisFor(p)?.match; if (mt?.date) out.push({ day: dayIndex(mt.date), order: 2, kind: 'match', tone: mt.tone, text: `${p.first}: ${mt.status}`, sub: mt.text, href: playerHref(p, '/analysis') }) }
+    // (d) devices that haven't synced
+    if (p.stale && !syncedIds.has(p.id)) out.push({ day: today, order: 3, kind: 'sync', text: `Retry ${p.first}’s wearable sync`, sub: `No data since ${shortDate(p.stale)}`, href: playerHref(p, '', 'dashboard') });
+  }
+  // More than two unreviewed flags collapse into one item so plan re-checks and match calls stay visible.
+  if (toReview.length > 2) out.push({ day: today, order: 0, kind: 'review', text: `Review ${toReview.length} new flags`, sub: toReview.map(p => p.first).join(', '), href: teamHref(team, '/flags') });
+  else for (const p of toReview) out.push({ day: today, order: 0, kind: 'review', text: `Review ${p.first}’s flag`, sub: flagShort(p, flags(p)[0]), href: playerHref(p, '/analysis') });
+  return out.sort((x, y) => x.day - y.day || x.order - y.order);
+}
+function weekCard(team) {
+  const items = weekItems(team), today = N_DAYS - 1;
+  if (!items.length) return `<section class="card pad week"><h2>This week</h2><p class="muted small" style="margin-top:8px">Nothing due. New follow-ups appear here when you add steps from an Agent analysis.</p></section>`;
+  const shown = ui.weekAll ? items : items.slice(0, 6);
+  const label = di => di === today ? 'Today' : di === today + 1 ? 'Tomorrow' : fmtDate(dateAt(di), { weekday: 'long', month: 'short', day: 'numeric' });
+  const icon = { review: '⚑', step: '', match: '⚽', sync: '⟳' };
+  let html = '', lastDay = null;
+  for (const it of shown) {
+    if (it.day !== lastDay) { html += `<p class="upper week-day">${esc(label(it.day))}${dayType(it.day) === 'match' ? ' · Match day' : ''}</p>`; lastDay = it.day }
+    const lead = it.kind === 'step' ? `<input type="checkbox" data-action="week-done" data-pid="${it.pid}" data-id="${it.id}" aria-label="Mark “${esc(it.text)}” done">` : `<span class="week-icon ${it.kind}" aria-hidden="true">${icon[it.kind]}</span>`;
+    html += `<div class="week-item">${lead}<a href="${it.href}" class="grow"><span class="week-title"><strong class="small">${esc(it.kind === 'match' ? `${it.text.split(': ')[0]} · match availability` : it.text)}</strong>${it.overdue ? chip('Overdue', 'red') : ''}${it.kind === 'match' ? chip(it.text.split(': ')[1], it.tone) : ''}</span><span class="muted tiny">${esc(it.sub)}</span></a><span class="arrow" aria-hidden="true">→</span></div>`;
+  }
+  return `<section class="card pad week"><div class="section-head" style="margin-bottom:6px"><div class="row wrap"><h2>This week</h2>${chip(`${items.length} to do`, 'purple')}</div>${items.length > 6 ? btn(ui.weekAll ? 'Show less' : `Show all ${items.length}`, 'week-all', 'link small') : ''}</div><p class="muted small">Follow-ups from flags, plans and the next match.</p>${html}</section>`;
 }
 
 function playerRow(p, mode, from) {
   const f = flags(p)[0];
   const sub = mode === 'flag' && f ? flagShort(p, f) : `#${p.number} · ${p.position}${p.statusReason ? ` · ${p.statusReason.split(' · ')[0]}` : ''}`;
-  const chips = mode === 'flag' && f ? `${isReviewed(p) ? chip('Reviewed') : chip(priority(f), priority(f) === 'High' ? 'red' : 'amber')} ${chip(f.category, 'purple')}` : `${f ? chip('Flagged', 'red') : ''} ${statusChip(p)}`;
+  const chips = mode === 'flag' && f ? `${isReviewed(p) ? chip('Reviewed') : concernChips(p)} ${chip(f.category, 'purple')}` : `${f ? chip('Flagged', 'red') : ''} ${statusChip(p)}`;
   return `<a class="player-row" href="${playerHref(p, '', from)}"><span class="avatar ${f ? 'flagged' : ''}">${esc(initials(p.name))}</span><span class="player-info"><strong>${esc(p.name)}</strong><span class="muted small">${esc(sub)}</span></span><span class="row-chip">${chips}</span><span class="arrow" aria-hidden="true">→</span></a>`;
 }
 
@@ -188,7 +254,7 @@ function flagsPage(team) {
   const flagged = team.players.filter(p => flags(p).length);
   const match = (p, c) => c === 'All' || flags(p)[0].category === c;
   let items = flagged.filter(p => match(p, ui.filter) && (ui.showReviewed || !isReviewed(p)));
-  items.sort((x, y) => isReviewed(x) - isReviewed(y) || (priority(flags(y)[0]) === 'High') - (priority(flags(x)[0]) === 'High') || flags(y)[0].severity - flags(x)[0].severity);
+  items.sort(byConcern);
   return shell(team, `${back(teamHref(team), 'Team overview')}<div class="section-head wrap"><div><h1>Flags</h1><p class="muted" style="margin-top:8px">${esc(teamLabel(team))} · ${flagged.length} players outside their normal range · ${esc(windowNote.replace('her', 'each athlete’s'))}</p></div>${agentBtn('Who should I check first?', `team:${team.id}`, 'Who should I check in with today?')}</div>
   <div class="filterbar">${cats.map(c => btn(`${c} · ${flagged.filter(p => match(p, c)).length}`, 'filter', `filter ${ui.filter === c ? 'active' : ''}`, `data-value="${c}" aria-pressed="${ui.filter === c}"`)).join('')}<label class="row small" style="margin-left:auto"><input type="checkbox" data-change="show-reviewed" ${ui.showReviewed ? 'checked' : ''}> Show reviewed</label></div>
   <section class="card list-card">${items.length ? items.map(p => playerRow(p, 'flag', 'flags')).join('') : '<p class="empty">No flags in this category.</p>'}</section>`);
@@ -265,7 +331,7 @@ function playerPage(team, p, from) {
   let li = lastDataDay(p); while (li > 0 && p.series.load[li] == null) li--;
   const lastLoad = p.series.load[li];
   const zones = lastLoad != null ? p.zones(li) : null;
-  const flagCard = f ? (() => { const h = flagHeadline(p, f); const reviewed = rev?.key === f.key; return `<section class="card pad priority ${reviewed ? 'reviewed' : ''}"><div class="row between wrap"><span class="upper">${priority(f)} priority · ${esc(f.category)} flag</span>${reviewed ? chip(`Reviewed ${shortDate(rev.at)}`) : f.since ? `<span class="small muted">Flagged since ${shortDate(f.since)}</span>` : ''}</div><h2 style="margin:12px 0 6px">${esc(h.title)}</h2><p class="muted">${esc(h.sub)}</p><p class="small muted" style="margin-top:6px">${esc(windowNote)}</p>${fl.length > 1 ? `<p class="small" style="margin-top:12px">Also outside her normal: ${fl.slice(1).map(x => a(playerHref(p, `/trends/${x.key}`, 'player'), esc(flagShort(p, x)), 'chip red linkchip')).join(' ')}</p>` : ''}<div class="row wrap" style="margin-top:18px">${a(playerHref(p, '/analysis'), 'Analyze this flag →', 'btn')}${reviewed ? btn('Undo review', 'unreview', 'btn secondary', `data-pid="${p.id}"`) : btn('Mark as reviewed', 'review', 'btn secondary', `data-pid="${p.id}"`)}</div></section>` })()
+  const flagCard = f ? (() => { const h = flagHeadline(p, f); const reviewed = rev?.key === f.key; return `<section class="card pad priority ${reviewed ? 'reviewed' : ''}"><div class="row between wrap"><span class="upper">${concernOf(p).level} concern · ${esc(f.category)} flag</span>${reviewed ? chip(`Reviewed ${shortDate(rev.at)}`) : f.since ? `<span class="small muted">Flagged since ${shortDate(f.since)}</span>` : ''}</div><h2 style="margin:12px 0 6px">${esc(h.title)}</h2><p class="muted">${esc(h.sub)}</p><p class="small muted" style="margin-top:6px">${esc(windowNote)}</p>${fl.length > 1 ? `<p class="small" style="margin-top:12px">Also outside her normal: ${fl.slice(1).map(x => a(playerHref(p, `/trends/${x.key}`, 'player'), esc(flagShort(p, x)), 'chip red linkchip')).join(' ')}</p>` : ''}<div class="row wrap" style="margin-top:18px">${a(playerHref(p, '/analysis'), 'Analyze this flag →', 'btn')}${reviewed ? btn('Undo review', 'unreview', 'btn secondary', `data-pid="${p.id}"`) : btn('Mark as reviewed', 'review', 'btn secondary', `data-pid="${p.id}"`)}</div></section>` })()
     : `<section class="card pad ok-card"><span class="upper">No active flags</span><h2 style="margin:12px 0 6px">All of ${esc(p.first)}’s metrics are within her normal range</h2><p class="muted small">${esc(windowNote)}</p></section>`;
   const planCard = plan ? `<section class="card pad"><div class="section-head"><div><h2>${esc(planName(p, plan))}</h2><p class="muted small">${plan.items.length} step${plan.items.length === 1 ? '' : 's'} · started ${shortDate(plan.started)}</p></div>${a(playerHref(p, '/plan', 'player'), 'View plan →')}</div><div class="row"><div class="progress"><span style="width:${Math.min(100, plan.done / plan.total * 100)}%"></span></div><strong class="small">${plan.done} of ${plan.total} sessions</strong></div><ul class="plan-preview">${plan.items.slice(0, 3).map(it => `<li class="${it.done ? 'done' : ''}">${esc(it.text)}</li>`).join('')}</ul>${plan.items.length > 3 ? `<p class="small muted">+ ${plan.items.length - 3} more</p>` : ''}</section>`
     : `<section class="card pad"><h2>No active plan</h2><p class="muted small" style="margin:6px 0 16px">Start a plan to track what you change for ${esc(p.first)}.</p>${a(playerHref(p, '/plan', 'player'), `Start ${esc(planName(p).replace(/^.*’s /, 'a '))} →`, 'btn secondary')}</section>`;
@@ -308,7 +374,7 @@ function analysisPage(team, p) {
   const tabs = [['causes', 'Possible causes', causesCard], ['timeline', 'How it developed', timelineCard], ['compare', 'Compare', compareCard], ['ask', `Ask ${p.first}`, askCard], ['matters', 'Why it matters', `<section class="card pad"><h2>Why it matters</h2><p class="muted" style="margin-top:10px">${esc(an.matters || '')}</p><p class="tiny muted" style="margin-top:12px">Escalation thresholds are suggestions; follow your medical staff’s protocol.</p></section>`]].filter(t => t[2]);
   const cur = tabs.find(t => t[0] === ui.anTab) || tabs[0];
   const evidence = `<section class="evidence"><div class="section-head wrap" style="margin:32px 0 12px"><div><h2>The evidence</h2><p class="muted small" style="margin-top:4px">Check the Agent’s reasoning before you act.</p></div></div><div class="tabbar" role="tablist">${tabs.map(t => `<button type="button" role="tab" class="tab ${t === cur ? 'active' : ''}" aria-selected="${t === cur}" data-action="an-tab" data-value="${t[0]}">${esc(t[1])}</button>`).join('')}</div><div class="tab-panel" role="tabpanel">${cur[2]}</div><div class="an-foot">${feedbackCard}</div></section>`;
-  return shell(team, `${back(playerHref(p), p.name)}<div class="section-head wrap analysis-head"><div><h1>✦ Agent analysis</h1><p class="muted" style="margin-top:8px">${esc(p.name)} · ${esc(h.title)} · ${esc(windowNote)}</p></div><div class="row wrap">${btn('Copy summary for staff', 'share', 'btn secondary')}${agentBtn(`Ask a follow-up about ${p.first}`, `player:${p.teamId}:${p.id}`)}</div></div>
+  return shell(team, `${back(playerHref(p), p.name)}<div class="section-head wrap analysis-head"><div><h1>✦ Agent analysis</h1><p class="muted" style="margin-top:8px">${esc(p.name)} · ${esc(h.title)} · ${esc(windowNote)}</p></div><div class="row wrap">${store.reviewed[p.id]?.key === an.flag.key ? `${chip(`Reviewed ${shortDate(store.reviewed[p.id].at)}`, 'green')}${btn('Undo review', 'unreview', 'btn secondary', `data-pid="${p.id}"`)}` : btn('Mark as reviewed', 'review', 'btn secondary', `data-pid="${p.id}"`)}${btn('Copy summary for staff', 'share', 'btn secondary')}${agentBtn(`Ask a follow-up about ${p.first}`, `player:${p.teamId}:${p.id}`)}</div></div>
   ${glance}
   <div class="an-row"><section class="card pad"><div class="upper">What’s happening</div><h2 style="margin-top:12px">${esc(an.summary)}</h2><p class="muted" style="margin-top:12px">${esc(an.detail)}</p>${an.also?.length ? `<p class="small" style="margin-top:14px">Also outside her normal: ${an.also.map(x => a(trendHref(x.key), esc(flagShort(p, x)), 'chip red linkchip')).join(' ')}</p>` : ''}${an.watch?.length ? `<p class="upper" style="margin:20px 0 8px">Escalate if</p><ul class="watch">${an.watch.map(w => `<li><span aria-hidden="true">⚠</span>${esc(w)}</li>`).join('')}</ul>` : ''}</section>${stepsCard}</div>
   ${evidence}`);
@@ -319,8 +385,8 @@ function planPage(team, p, from) {
   if (!plan) return shell(team, `${backTo}<div class="page-heading"><h1>Start a plan for ${esc(p.first)}</h1><p class="muted">Plans hold the changes you make to her training. Steps you add from the Agent analysis land here too.</p></div><form class="card pad stack" id="plan-create" style="max-width:640px"><label class="small"><strong>Plan type</strong><select class="input" name="title">${['Strength plan', 'Recovery plan', 'Load plan', 'Training plan'].map(t => `<option ${t === planTitleFor(p) ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label class="small"><strong>Goal</strong><input class="input" name="goal" placeholder="What should this plan achieve?"></label><label class="small"><strong>Planned sessions</strong><input class="input" name="total" type="number" min="1" max="40" value="6"></label><button class="btn">Start plan</button></form>`);
   return shell(team, `${backTo}<div class="section-head wrap"><div><h1>${esc(planName(p, plan))}</h1><p class="muted" style="margin-top:8px">${esc(p.name)} · started ${shortDate(plan.started)}</p></div>${agentBtn(`Ask about ${p.first}’s plan`, `player:${p.teamId}:${p.id}`, 'How is her plan going?')}</div>
   <div class="detail-grid"><div class="stack"><section class="card pad"><div class="upper">Goal</div><p style="margin-top:10px">${plan.goal ? esc(plan.goal) : '<span class="muted">No goal yet.</span>'}</p><div class="section-head" style="margin:24px 0 10px"><div class="upper">Progress</div><span class="small muted">${plan.done} of ${plan.total} sessions done</span></div><div class="progress"><span style="width:${Math.min(100, plan.done / plan.total * 100)}%"></span></div><div class="row wrap" style="margin-top:16px">${btn('+ Log a completed session', 'log-session', 'btn small')}${plan.done > 0 ? btn('Undo last session', 'unlog-session', 'btn small secondary') : ''}</div></section>
-  <section class="card pad"><h2>Add a step</h2><form id="step-form" class="stack" style="gap:10px;margin-top:14px"><input class="input" name="text" placeholder="e.g. Hip mobility circuit before practice" required maxlength="140" aria-label="Step"><input class="input" name="detail" placeholder="How often / how much (optional)" maxlength="140" aria-label="Details"><button class="btn">Add to plan</button></form></section></div>
-  <section class="card pad"><div class="section-head"><h2>Steps</h2><span class="muted small">${plan.items.filter(i => i.done).length} of ${plan.items.length} complete</span></div>${plan.items.length ? plan.items.map(it => `<div class="plan-item ${it.done ? 'done' : ''}"><input type="checkbox" data-action="toggle-step" data-id="${it.id}" ${it.done ? 'checked' : ''} aria-label="Mark “${esc(it.text)}” complete"><div class="grow"><strong class="plan-text">${esc(it.text)}</strong>${it.detail ? `<p class="muted small">${esc(it.detail)}</p>` : ''}<p class="tiny muted" style="margin-top:4px">${it.source === 'Agent analysis' ? chip('From Agent analysis', 'purple') : chip(it.source)} · added ${shortDate(it.added)}</p></div>${btn('Remove', 'remove-step', 'link small danger', `data-id="${it.id}"`)}</div>`).join('') : '<p class="muted">No steps yet. Add one here or from the Agent analysis.</p>'}</section></div>`);
+  <section class="card pad"><h2>Add a step</h2><form id="step-form" class="stack" style="gap:10px;margin-top:14px"><input class="input" name="text" placeholder="e.g. Hip mobility circuit before practice" required maxlength="140" aria-label="Step"><input class="input" name="detail" placeholder="How often / how much (optional)" maxlength="140" aria-label="Details"><div class="row wrap" style="gap:10px"><label class="small grow"><strong>Owner</strong><select class="input full" name="owner">${['S&C coach', 'Athletic trainer', 'Head coach'].map(o => `<option>${o}</option>`).join('')}</select></label><label class="small grow"><strong>Due (optional)</strong><input class="input full" type="date" name="due" min="${TODAY.getFullYear()}-${String(TODAY.getMonth() + 1).padStart(2, '0')}-${String(TODAY.getDate()).padStart(2, '0')}"></label></div><button class="btn">Add to plan</button></form></section></div>
+  <section class="card pad"><div class="section-head"><h2>Steps</h2><span class="muted small">${plan.items.filter(i => i.done).length} of ${plan.items.length} complete</span></div>${plan.items.length ? plan.items.map(it => `<div class="plan-item ${it.done ? 'done' : ''}"><input type="checkbox" data-action="toggle-step" data-id="${it.id}" ${it.done ? 'checked' : ''} aria-label="Mark “${esc(it.text)}” complete"><div class="grow"><strong class="plan-text">${esc(it.text)}</strong>${it.detail ? `<p class="muted small">${esc(it.detail)}</p>` : ''}${it.why ? `<details class="step-why small"><summary>Why this helps</summary><p>${esc(it.why)}</p></details>` : ''}<div class="row wrap plan-meta">${it.owner ? chip(`Owner: ${it.owner}`) : ''}${it.recheck || it.due ? chip(`↻ ${it.recheck || `Due ${fmtDate(it.due, { weekday: 'short', month: 'short', day: 'numeric' })}`}`, it.due && !it.done && dayIndex(it.due) < N_DAYS - 1 ? 'red' : 'purple') : ''}<span class="tiny muted">${it.source === 'Agent analysis' ? chip('From Agent analysis', 'purple') : chip(it.source)} · added ${shortDate(it.added)}</span></div></div>${btn('Remove', 'remove-step', 'link small danger', `data-id="${it.id}"`)}</div>`).join('') : '<p class="muted">No steps yet. Add one here or from the Agent analysis.</p>'}</section></div>`);
 }
 
 function notFound(team) { return shell(team, `<section class="card pad"><h1>Page not found</h1><p class="muted" style="margin:10px 0 20px">That page doesn’t exist in this prototype.</p>${a(team ? teamHref(team) : '#/teams', 'Go to overview →', 'btn')}</section>`) }
@@ -418,7 +484,7 @@ function agentAnswer(q, ctx) {
     if (metric) { const s = playerStat(p, metric, d); return `${esc(p.first)}’s ${esc(lname(metric))} over the ${esc(winLabel())}: <strong>${esc(fmt(metric, s.current))} ${esc(M[metric].unit)}</strong> vs. her normal of ${esc(fmt(metric, s.normal))} (${esc(s.text.toLowerCase())}).${s.tone === 'bad' ? ' That’s outside her normal range.' : ''}<div class="chat-actions">${link(playerHref(p, `/trends/${metric}`), 'See the trend')}</div>` }
     if (/trend|doing|how is|overview|summar/.test(t)) { const moved = METRICS.filter(m => m.key !== 'minutes').map(m => [m, playerStat(p, m.key, d)]).filter(([, s]) => !s.missing && s.dir !== 'flat').sort((x, y) => y[1].severity - x[1].severity).slice(0, 3); return `Over the ${esc(winLabel())}, the biggest changes for ${esc(p.first)} are: ${moved.map(([m, s]) => `${esc(m.name.toLowerCase())} ${esc(s.text.toLowerCase())}`).join('; ') || 'none, she’s steady across the board'}.<div class="chat-actions">${link(playerHref(p, '/trends'), 'All her trends')}</div>` }
   } else {
-    const fl = team.players.filter(x => flags(x).length).sort((x, y) => flags(y)[0].severity - flags(x)[0].severity);
+    const fl = team.players.filter(x => flags(x).length).sort(byConcern);
     if (/sync|device|missing|wearable/.test(t)) { const st = team.players.filter(x => x.stale && !syncedIds.has(x.id)); return st.length ? `${st.map(x => `<a class="link" href="${playerHref(x)}" data-close>${esc(x.name)}</a> (last sync ${shortDate(x.stale)})`).join(', ')}. Her recent data is missing until the device syncs.` : 'All devices have synced in the last 24 hours.' }
     if (/\bout\b|injur|avail/.test(t)) { const out = team.players.filter(x => x.status === 'Out'), mod = team.players.filter(x => x.status === 'Modified'); return `${team.players.length - out.length - mod.length} full go, ${mod.length} modified, ${out.length} out.<br>Out: ${out.map(x => `${esc(x.name)} (${esc(x.statusReason.split(' · ')[0])})`).join(', ') || 'none'}.<div class="chat-actions">${link(teamHref(team, '/roster?status=Out'), 'See roster')}</div>` }
     if (/who|check|today|flag|priority|first|worr/.test(t)) return fl.length ? `Start with these:<ol>${fl.slice(0, 3).map(x => `<li><a class="link" href="${playerHref(x, '', 'flags')}" data-close>${esc(x.name)}</a>: ${esc(flagShort(x, flags(x)[0]))}</li>`).join('')}</ol>${fl.length > 3 ? `${fl.length - 3} more are flagged.` : ''}<div class="chat-actions">${link(teamHref(team, '/flags'), 'All flags')}</div>` : 'No one is flagged this week.';
@@ -456,7 +522,7 @@ const curPlayer = () => { const { parts } = parseRoute(); return parts[1] === 'p
 function addStepToPlan(p, step) {
   const created = !store.plans[p.id] && !p.plan;
   const plan = ensurePlan(p);
-  const item = { id: 'i' + Date.now(), stepId: step.id, text: step.text, detail: step.detail, source: 'Agent analysis', added: nowStamp(), done: false };
+  const item = { id: 'i' + Date.now(), stepId: step.id, text: step.text, detail: step.detail, source: 'Agent analysis', added: nowStamp(), done: false, owner: step.owner || null, why: step.why || null, recheck: step.recheck || null, due: step.due || null };
   plan.items.push(item); save(); render();
   toast(`Added to ${planName(p, plan)}${created ? ' (new plan started)' : ''}.`, [['View plan', () => go(playerHref(p, '/plan', 'analysis'))], ['Undo', () => { plan.items = plan.items.filter(i => i !== item); if (created && !plan.items.length) delete store.plans[p.id]; save(); render(); toast('Step removed from the plan.') }]]);
 }
@@ -496,6 +562,8 @@ const ACTIONS = {
   'remove-step': b => { const p = curPlayer(), plan = ensurePlan(p), idx = plan.items.findIndex(i => i.id === b.dataset.id), [it] = plan.items.splice(idx, 1); save(); render(); toast(`Removed “${it.text}”.`, [['Undo', () => { plan.items.splice(idx, 0, it); save(); render() }]]) },
   'log-session': () => { const p = curPlayer(), plan = ensurePlan(p); plan.done = Math.min(plan.total, plan.done + 1); save(); render(); toast(`Session logged: ${plan.done} of ${plan.total}.`, [['Undo', () => { plan.done--; save(); render() }]]) },
   'unlog-session': () => { const p = curPlayer(), plan = ensurePlan(p); plan.done = Math.max(0, plan.done - 1); save(); render() },
+  'week-all': () => { ui.weekAll = !ui.weekAll; render() },
+  'week-done': b => { const plan = store.plans[b.dataset.pid], it = plan?.items.find(i => i.id === b.dataset.id); if (!it) return; it.done = true; save(); render(); toast(`Done: ${it.text}`, [['Undo', () => { it.done = false; save(); render() }]]) },
   'an-tab': b => { ui.anTab = b.dataset.value; render() },
   'add-team': () => { ui.overlay = 'add-team'; renderOverlay() },
   'remove-team': b => { if (!confirm('Remove this team from SmartData?')) return; store.customTeams = store.customTeams.filter(t => t.id !== b.dataset.team); save(); go('#/teams') },
@@ -524,7 +592,7 @@ document.addEventListener('submit', e => {
   else if (f.id === 'note-form') { const p = curPlayer(), t = v('note'); if (!t) return; (store.notes[p.id] ||= []).unshift({ author: 'You (Grace DiCicco)', date: nowStamp(), text: t }); ui.editingNote = false; save(); render(); toast('Note saved. Staff on this team can see it.') }
   else if (f.id === 'checkin-form') { const p = curPlayer(), t = v('text'); if (!t) return; (store.notes[p.id] ||= []).unshift({ author: 'You (athlete check-in)', date: nowStamp(), text: t }); save(); render(); toast(`Saved to ${p.first}’s notes.`, [['View', () => go(playerHref(p))]]) }
   else if (f.id === 'feedback-form') { const p = curPlayer(); store.feedback.push({ pid: p.id, helpful: false, text: v('text'), at: nowStamp() }); ui.feedbackOpen = false; save(); render(); toast('Feedback sent. The Agent will flag this analysis for review.') }
-  else if (f.id === 'step-form') { const p = curPlayer(), plan = ensurePlan(p); plan.items.push({ id: 'i' + Date.now(), text: v('text'), detail: v('detail'), source: 'You', added: nowStamp(), done: false }); save(); render(); toast('Step added to the plan.'); $('#step-form input')?.focus() }
+  else if (f.id === 'step-form') { const p = curPlayer(), plan = ensurePlan(p); const due = v('due'); plan.items.push({ id: 'i' + Date.now(), text: v('text'), detail: v('detail'), source: 'You', added: nowStamp(), done: false, owner: v('owner') || null, due: due ? toDate(due).toISOString() : null }); save(); render(); toast('Step added to the plan.'); $('#step-form input')?.focus() }
   else if (f.id === 'plan-create') { const p = curPlayer(); store.plans[p.id] = { title: v('title'), goal: v('goal'), started: nowStamp(), done: 0, total: Math.max(1, +v('total') || 6), items: [] }; save(); render(); toast(`${planName(p)} started.`) }
   else if (f.id === 'team-form') { const id = 'team-' + Date.now(); store.customTeams.push({ id, name: v('name'), level: v('level'), coach: 'Staff: you', lastSync: 'Not synced yet', sources: [...f.querySelectorAll('[name=src]:checked')].map(x => x.value) }); save(); ui.overlay = null; go(`#/${id}`); toast('Team added. Data appears after the first sync.') }
 });

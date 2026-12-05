@@ -40,6 +40,25 @@ const familyOf = key => ['balance', 'imbalance'].includes(key) ? 'balance' : ['h
 const shortSource = k => M[k].kind === 'derived' ? 'GPS vest' : M[k].source.split(' (')[0];
 /** Chip text ("↑ 60% vs. normal") as words for sentences ("up 60%"). */
 const words = st => st.text.replace('↑ ', 'up ').replace('↓ ', 'down ').replace(' vs. normal', '').toLowerCase();
+/**
+ * Machine-readable due date (ISO, local midnight) for a step's re-check text, so the
+ * dashboard's "This week" list can schedule it. Ongoing checks ("every morning") → null.
+ */
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+function dueFromRecheck(text) {
+  if (!text) return null;
+  const t = text.toLowerCase();
+  const iso = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString();
+  const m = text.match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w* (\d{1,2})/);
+  if (m) return iso(new Date(TODAY.getFullYear(), 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[1]) / 3, +m[2]));
+  if (/every|before every|once the physician/.test(t)) return null;
+  const wd = WEEKDAYS.findIndex(w => new RegExp(`\\b${w}`).test(t));
+  if (wd >= 0) return iso(nextWeekday(wd));
+  if (/2 weeks|two weeks/.test(t)) return iso(plusDays(14));
+  if (/end of the block/.test(t)) return iso(plusDays(21));
+  if (/this week/.test(t)) return iso(plusDays(3));
+  return null;
+}
 const trunc = (t, n = 110) => t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
 
 function analysisFor(p) {
@@ -251,9 +270,7 @@ function analysisFor(p) {
   causes.sort((a, b) => LIKELIHOOD_ORDER[a.likelihood] - LIKELIHOOD_ORDER[b.likelihood]);
 
   // ---------- at a glance ----------
-  const sev = Math.max(...fl.map(x => x.severity));
-  let level = sev >= 2 ? 'High' : sev >= 1.4 ? 'Elevated' : 'Moderate';
-  if (family === 'balance' && fl.some(x => x.key === 'imbalance' && x.current >= 10)) level = 'High';
+  const level = concernOf(p).level; // shared with the dashboard and Flags page (app.js)
   const risk = { level, text: riskText };
 
   const prim = S(k0), prev = prevWeek(k0), m0 = M[k0];
@@ -318,7 +335,7 @@ function analysisFor(p) {
   if (nights) parts.push(`${nights} night${nights === 1 ? '' : 's'} of wearable data`);
   const dataUsed = `${parts.length ? parts.join(' and ') + ` from the last ${FLAG_WINDOW} days` : 'No recent session data'}${tests ? `, plus ${tests} force-plate test${tests === 1 ? '' : 's'} from the last 4 weeks` : ''}.`;
 
-  const stepObjs = steps.map(([text, detail, why, recheck], i) => ({ id: `${family}-${i}`, text, detail, why, recheck, owner: owners?.[i] || 'S&C coach' }));
+  const stepObjs = steps.map(([text, detail, why, recheck], i) => ({ id: `${family}-${i}`, text, detail, why, recheck, owner: owners?.[i] || 'S&C coach', due: dueFromRecheck(recheck) }));
   if (isOut) match = { status: 'Not available', tone: 'red', text: p.statusReason };
   match.date = nextMatch;
   const headline = flagHeadline(p, f);
