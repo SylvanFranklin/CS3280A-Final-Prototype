@@ -582,7 +582,13 @@ const ACTIONS = {
 
 document.addEventListener('click', e => {
   if (e.target.matches('[data-dismiss]')) { ACTIONS.close(); return }
-  if (e.target.closest('[data-close]')) { ui.overlay = null; renderOverlay() }
+  // Any link inside a panel (menu, search, chat) closes it. If the link points to the page
+  // you're already on, the URL doesn't change and no hashchange fires, so close it here.
+  const link = e.target.closest('#overlay a[href]');
+  if (link || e.target.closest('[data-close]')) {
+    ui.overlay = null; ui.query = ''; renderOverlay();
+    if (link && link.getAttribute('href') === location.hash) window.scrollTo(0, 0);
+  }
   const b = e.target.closest('[data-action]'); if (!b) return;
   const fn = ACTIONS[b.dataset.action]; if (fn) fn(b, e);
 });
