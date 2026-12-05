@@ -118,7 +118,7 @@ function analysisFor(p) {
     else cause('General fatigue', 'Possible', `Her HRV is ${words(hrv)} and her sleep is ${words(sl)}, so tiredness may be adding to it.`, hrv.tone !== 'neutral' ? 'hrv' : 'sleep');
 
     ask = [`Any pain or tightness in her ${other} ${injury && /hamstring/.test(injury) ? 'hamstring' : 'leg'} when she sprints or cuts? Ask for a 0–10 rating.`, `Does her ${side} hip, knee or hamstring feel sore or tired after practice?`, `Is she favoring her ${other} side on purpose, or didn’t she notice?`];
-    owners = ['Head coach + S&C', 'S&C coach', 'Athletic trainer'];
+    owners = ['Head coach + S&C coach', 'S&C coach', 'Athletic trainer'];
     match = isOut ? null : { status: 'Limited', tone: 'amber', text: `Available with a minutes cap (about 60). No extra sprint or finishing work after training.` };
     riskText = `Overload on her ${side} hamstring, knee and hip, the side doing the extra work`;
     matters = `When one leg does most of the work for weeks, that leg gets overloaded. The next injury usually shows up on the busy side (her ${side} hamstring, knee or hip), not the injured one. ${!imb.missing && imb.current >= 10 ? `Her ${Math.round(imb.current)}% strength gap is also over the 10% line many staff use before clearing a full return to play.` : 'A strength gap over 10% is also a common reason to hold back a full return to play.'}`;

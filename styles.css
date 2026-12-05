@@ -176,3 +176,9 @@ details.step-why p{margin-top:6px;color:#454d5e}
 .dashboard{align-items:start}
 .row-match{display:block;margin-top:4px;color:#667085}
 .player-info .row-match strong{display:inline;margin:0}
+/* Accessibility: text colors darkened to meet WCAG AA (4.5:1) on their backgrounds */
+.chip.amber{color:#8a5300}.chip.red{color:#c42b2b}.chip.green{color:#11774a}.chip{color:#555e70}
+.chip.purple{color:#734de5}.chip.blue{color:#1d55cc}
+.tone-text-watch{color:#9a5b00}.tone-text-bad{color:#c42b2b}.tone-text-good{color:#12804c}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.tab:focus-visible{outline:3px solid #91b3ff;outline-offset:2px}

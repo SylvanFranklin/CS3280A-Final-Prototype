@@ -95,7 +95,7 @@ const STORIES = {
       r('peak', '2026-10-06', '2026-10-08', -0.05), r('accel', '2026-10-27', '2026-10-28', 0.1)],
     plan: { title: 'Strength plan', goal: 'Rebuild right-leg strength after her hamstring strain and bring her left / right balance back near 51%.', started: '2026-10-21', done: 4, total: 9,
       items: [['Unilateral strength block: single-leg RDL and split squats, right-side emphasis', '3× per week · 3 sets of 8 per side'], ['Nordic hamstring curls (assisted)', '2× per week · 3 sets of 5']] },
-    notes: [['Athletic trainer', '2026-10-28', 'Started unilateral plan, right-side focus. Re-check L/R balance in two weeks.'], ['Head coach', '2026-10-26', 'Limit high-speed reps Thursday; keep her under 60 min this weekend.']],
+    notes: [['Grace DiCicco · S&C coach', '2026-10-28', 'Started unilateral plan, right-side focus. Re-check L/R balance in two weeks.'], ['Head coach', '2026-10-26', 'Limit high-speed reps Thursday; keep her under 60 min this weekend.']],
   },
   'Riley Okafor': {
     primary: 'balance', status: 'Modified', since: '2026-10-10', reason: 'Left ankle sprain · taping, no restrictions on running',
