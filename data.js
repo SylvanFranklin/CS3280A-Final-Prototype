@@ -218,10 +218,25 @@ const sd = a => { const v = a.filter(x => x != null), m = mean(v); return v.leng
 const WINDOWS = { '7 days': 7, '28 days': 28, 'Season': N_DAYS };
 
 // syncedIds: players whose stale device has been re-synced in this browser.
+// Data sharing (athlete consent). Team equipment (GPS vests, heart-rate straps, insoles, force plates)
+// is collected at practice under the team's data agreement. Overnight wearable data (sleep, HRV, resting
+// HR, recovery) comes from the athlete's own device, so it is opt-in: she chooses whether staff see it.
+const WELLNESS_KEYS = ['recovery', 'sleep', 'hrv', 'rhr'];
+const NOT_SHARING_WELLNESS = new Set(['paige-holloway', 'nora-quinlan', 'gwen-whitfield', 'harper-vance', 'tamsin-holt']);
+for (const t of TEAMS) for (const [i, p] of t.players.entries()) {
+  const r = rng(p.id + ':sharing');
+  p.sharing = {
+    wellness: !NOT_SHARING_WELLNESS.has(p.id),
+    agreed: dateAt(Math.floor(r() * 5)),               // signed the team data agreement in preseason
+    lastOpened: N_DAYS - 1 - Math.floor(r() * (i % 4 === 0 ? 9 : 3)), // last time she opened her athlete view
+  };
+}
+const sharesKey = (p, key) => !WELLNESS_KEYS.includes(key) || p.sharing.wellness;
 let syncedIds = new Set();
 function lastDataDay(p) { return p.stale && !syncedIds.has(p.id) ? dayIndex(p.stale) : N_DAYS - 1 }
 function seriesOf(p, key) {
   const s = p.series[key], end = lastDataDay(p);
+  if (!sharesKey(p, key)) return s.map(() => null);   // she hasn't shared it, so staff never receive it
   return s.map((v, i) => i > end ? null : v);
 }
 function teamSeries(team, key) {
