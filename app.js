@@ -392,7 +392,14 @@ function planPage(team, p, from) {
 function notFound(team) { return shell(team, `<section class="card pad"><h1>Page not found</h1><p class="muted" style="margin:10px 0 20px">That page doesn’t exist in this prototype.</p>${a(team ? teamHref(team) : '#/teams', 'Go to overview →', 'btn')}</section>`) }
 
 // ---------- render ----------
+// If a page ever throws, show what happened and a way out instead of a blank screen.
 function render() {
+  try { renderPage() } catch (err) {
+    console.error(err);
+    $('#app').innerHTML = `${header(ui.team)}<main class="shell"><section class="card pad" style="max-width:720px"><h1>Something went wrong on this page</h1><p class="muted" style="margin:10px 0">${esc(err.message)}</p><p class="small muted" style="margin-bottom:18px">If this keeps happening, saved demo data from an older version may be the cause. Resetting clears plans, notes and reviews saved in this browser.</p><div class="row wrap">${a('#/teams', 'Back to teams', 'btn secondary')}${btn('Reset demo data', 'reset', 'btn')}</div></section></main>`;
+  }
+}
+function renderPage() {
   const { parts, query } = parseRoute();
   const route = parts.join('/');
   if (route !== ui.lastRoute) { ui.filter = 'All'; ui.query = ''; ui._statusApplied = false; ui.editingNote = false; ui.feedbackOpen = false; ui.anTab = null; ui.overlay = null; window.scrollTo(0, 0); ui.lastRoute = route }
