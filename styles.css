@@ -199,3 +199,69 @@ details.step-why p{margin-top:6px;color:#454d5e}
 #pl-panel .trends-grid{grid-template-columns:repeat(3,1fr)}
 #pl-panel{padding-top:20px}
 #pl-panel > .an-row{margin-top:0}
+/* ---------- ID6 round 2: navigation, notifications, trend tools ---------- */
+.menu-btn{width:auto;padding:0 12px;display:inline-flex;align-items:center;gap:8px;font-size:18px}
+.menu-word{font-size:14px;font-weight:600}
+.bell{position:relative;display:inline-grid;place-items:center;color:#454d5e}
+.bell .badge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#db3d3d;color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;border:2px solid #fff}
+a.team-pill:hover{background:#dbe6ff}
+.gicon{width:24px;height:24px;border-radius:7px;display:inline-grid;place-items:center;flex:none}
+.gicon.work{background:#eaf0ff;color:#2663eb}.gicon.injury{background:#fceded;color:#c42b2b}.gicon.strength{background:#fff3de;color:#8a5300}.gicon.recovery{background:#f0ebff;color:#734de5}
+.trend-name{display:inline-flex;align-items:center;gap:8px}
+.notif{display:flex;gap:12px;align-items:flex-start;padding:14px 4px;border-top:1px solid #eef0f3}
+.notif:first-of-type{margin-top:14px}
+.notif .grow{display:flex;flex-direction:column;gap:2px}
+.notif:hover strong{text-decoration:underline}
+.notif.read strong{font-weight:500;color:#555e70}
+.notif-when{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.week-icon.ok{color:#11774a}.week-icon.msg{color:#2663eb}.week-icon.step{color:#734de5}
+.save-warn{margin:0;border-radius:0;justify-content:center}
+.agent-up{color:#734de5}
+.agent-read{border-left:4px solid #734de5;background:#fbfaff}
+.read-text{margin:10px 0 14px;font-size:16px}
+.read-tools{margin-top:16px;padding-top:14px;border-top:1px solid #ece6fb}
+/* ---------- Agent analysis v2: take, why cards, inline chat, plan column ---------- */
+.an-layout{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:24px;align-items:start}
+.an-main{min-width:0}
+.an-side{display:grid;gap:16px;min-width:0}
+.take{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:24px;padding:28px;background:#f7f4ff;border-color:#e2d9fb}
+.take h2{margin:10px 0 8px;font-size:22px;line-height:1.3}
+.flag-tile{align-self:start;background:#fff;border:1px solid #e5e8ed;border-radius:14px;padding:18px;display:grid;gap:6px;align-content:start}
+.flag-num{font-size:44px;line-height:1;color:#c42b2b;letter-spacing:-.03em;margin-top:6px}
+.take-meta{margin:16px 0 0;display:grid;gap:8px}
+.take-meta div{display:grid;grid-template-columns:96px 1fr;gap:8px;font-size:13px;line-height:1.45}
+.take-meta dt{color:#6b7385;font-weight:700;font-size:12px;letter-spacing:.06em}
+.take-meta dd{margin:0}
+.why-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.why-card{padding:20px;display:flex;flex-direction:column;gap:10px}
+.why-card h3{line-height:1.35}
+.why-card .see{margin-top:auto;padding-top:6px}
+.why-card.unlikely{background:#fafbfc}
+.why-num{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.why-num strong{font-size:30px;letter-spacing:-.02em}
+.range{position:relative;height:10px;border-radius:10px;background:#f0f2f6;margin:6px 0 2px}
+.range .safe{position:absolute;top:0;bottom:0;background:#bfe6cf;border-radius:10px}
+.range i{position:absolute;top:-4px;width:18px;height:18px;border-radius:50%;border:3px solid #fff;transform:translateX(-50%);box-shadow:0 1px 4px #0f172940}
+.why-bars .zone{grid-template-columns:96px 1fr 40px;gap:8px;padding:3px 0}
+.chat-inline{margin-top:24px}
+.agent-star{width:36px;height:36px;border-radius:10px;background:#f0ebff;color:#734de5;display:grid;place-items:center;font-size:18px;flex:none}
+.chat-thread{max-height:360px;overflow:auto;margin-top:8px}
+.chat-inline .agent-msg{background:#f7f4ff;border:1px solid #e2d9fb}
+.chat-inline .chat-actions{align-items:center}
+.plan-col-card .step{flex-wrap:nowrap;align-items:flex-start;gap:12px}
+.step-num{width:26px;height:26px;border-radius:50%;background:#734de5;color:#fff;font-size:13px;font-weight:700;display:grid;place-items:center;flex:none;margin-top:1px}
+.step-body{flex:1;min-width:0}
+.plan-col-card .step-actions{margin-top:12px;flex-wrap:wrap}
+.plan-col-foot{display:grid;gap:12px;margin-top:8px;padding-top:16px;border-top:1px solid #eef0f3;justify-items:start}
+.restrict{border-left:4px solid #f0a020}
+.restrict-note{background:#f6f7fa;border-radius:10px;padding:10px 12px;margin-top:10px}
+.restrict-note p{margin-top:2px}
+.checkin{background:#f7f4ff;border-color:#e2d9fb;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px;margin-top:24px}
+.checkin h3{margin:6px 0 4px;font-size:18px}
+.tab-panel .matters{margin:0;padding:0;border:0}
+@media(max-width:1200px){.an-layout{grid-template-columns:1fr}}
+@media(max-width:950px){.why-grid{grid-template-columns:1fr}.take{grid-template-columns:1fr}}
+@media(max-width:600px){.an-side{grid-template-columns:1fr}.menu-word{display:none}.menu-btn{padding:0;width:40px;justify-content:center}.take{padding:20px}.flag-num{font-size:36px}}
+.chat-inline .user-msg{margin-left:auto;width:fit-content;max-width:75%}
+.back{display:inline-block;margin-bottom:16px}
+.trend-section>h2+.grid4{margin-top:14px}

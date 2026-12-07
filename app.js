@@ -7,9 +7,10 @@
 
 // ---------- persistence ----------
 const STORE_KEY = 'smartdata-v2';
-const blankStore = () => ({ plans: {}, notes: {}, reviewed: {}, dismissed: {}, feedback: [], synced: [], customTeams: [], shareRequests: {}, window: '7 days' });
+const blankStore = () => ({ plans: {}, notes: {}, reviewed: {}, dismissed: {}, feedback: [], synced: [], customTeams: [], shareRequests: {}, notifRead: [], window: '7 days' });
 let store = (() => { try { return { ...blankStore(), ...JSON.parse(localStorage.getItem(STORE_KEY)) } } catch { return blankStore() } })();
-const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(store));
+// Saving can fail (storage full or blocked). Say so and offer a retry instead of failing silently.
+const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); ui.saveFailed = false; return true } catch (err) { console.error(err); ui.saveFailed = true; return false } };
 syncedIds = new Set(store.synced);
 const authed = () => sessionStorage.getItem('smartdata-auth') || localStorage.getItem('smartdata-auth');
 
@@ -29,6 +30,19 @@ const statusChip = p => chip(p.status, p.status === 'Full go' ? 'green' : p.stat
 const nowStamp = () => { const n = new Date(); return new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate(), n.getHours(), n.getMinutes()).toISOString() };
 const shortDate = d => fmtDate(d);
 const her = 'her';
+const avgLabel = () => store.window === 'Season' ? 'season avg' : `${winDays()}-day avg`;
+
+// ---------- icons ----------
+const svgIcon = (d, size = 16) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="currentColor" aria-hidden="true"><path d="${d}"/></svg>`;
+const BELL = 'M12 22a2.5 2.5 0 0 0 2.5-2.5h-5A2.5 2.5 0 0 0 12 22zm7-6v-5a7 7 0 0 0-5.5-6.8v-.7a1.5 1.5 0 0 0-3 0v.7A7 7 0 0 0 5 11v5l-2 2v1h18v-1z';
+// One icon per trend category, so a trend can be recognized without reading its name.
+const GROUP_ICON = {
+  'Workload & intensity': ['M13 2 4 14h6l-1 8 9-12h-6z', 'work'],
+  'Injury risk': ['M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z', 'injury'],
+  'Strength & power': ['M2 9h3v6H2zM19 9h3v6h-3zM6 6h3v12H6zM15 6h3v12h-3zM9 11h6v2H9z', 'strength'],
+  'Recovery & readiness': ['M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z', 'recovery'],
+};
+const groupIcon = g => { const i = GROUP_ICON[g]; return i ? `<span class="gicon ${i[1]}" title="${esc(g)}">${svgIcon(i[0], 14)}</span>` : '' };
 
 const allTeams = () => TEAMS.concat(store.customTeams.map(t => ({ ...t, players: [], custom: true })));
 const getTeam = id => allTeams().find(t => t.id === id);
@@ -144,13 +158,32 @@ function windowToggle() {
 function trendCard(href, key, s, series, p) {
   if (p && !sharesKey(p, key)) return lockedCard(p, key, href);
   const m = M[key];
-  return `<a class="card trend-card tone-${s.tone}" href="${href}"><span class="trend-top"><strong>${esc(m.name)}</strong><span class="arrow">→</span></span><p class="trend-value"><strong>${esc(fmt(key, s.current))}</strong> <span class="muted small">${esc(m.unit)}</span></p><div>${chip(s.text, TONE[s.tone])}${!p && WELLNESS_KEYS.includes(key) && ui.team ? ` <span class="tiny muted">${ui.team.players.filter(x => x.sharing?.wellness).length} of ${ui.team.players.length} share</span>` : ''}</div>${chart(series, key, { days: M[key].kind === 'test' ? Math.max(winDays(), 42) : winDays(), normal: s.normal, spread: s.spread, tone: s.tone })}</a>`;
+  return `<a class="card trend-card tone-${s.tone}" href="${href}"><span class="trend-top"><strong class="trend-name">${groupIcon(m.group)}${esc(m.name)}</strong><span class="arrow">→</span></span><p class="trend-value"><strong>${esc(fmt(key, s.current))}</strong> <span class="muted small">${esc(m.unit)}</span> <span class="tiny muted">· ${esc(avgLabel())}</span></p><div>${chip(s.text, TONE[s.tone])}${!p && WELLNESS_KEYS.includes(key) && ui.team ? ` <span class="tiny muted">${ui.team.players.filter(x => x.sharing?.wellness).length} of ${ui.team.players.length} share</span>` : ''}</div>${chart(series, key, { days: M[key].kind === 'test' ? Math.max(winDays(), 42) : winDays(), normal: s.normal, spread: s.spread, tone: s.tone })}</a>`;
 }
+
+// ---------- notifications: data syncs, re-checks due and staff messages (flags stay on the Flags page) ----------
+function notifItems(team) {
+  const teams = team?.players.length ? [team] : TEAMS, today = N_DAYS - 1, out = [];
+  for (const t of teams) {
+    const stale = t.players.filter(p => p.stale && !syncedIds.has(p.id));
+    for (const p of t.players) {
+      if (p.stale && !syncedIds.has(p.id)) out.push({ id: `sync-${p.id}`, kind: 'sync', icon: '⟳', title: `${p.name}’s wearable hasn’t synced`, sub: `No data since ${shortDate(p.stale)}. Open her page to retry the sync.`, href: playerHref(p), when: 'Today' });
+      for (const it of store.plans[p.id]?.items || []) if (it.due && !it.done && dayIndex(it.due) <= today) out.push({ id: `due-${it.id}`, kind: 'step', icon: '↻', title: `Re-check due for ${p.first}`, sub: it.text, href: playerHref(p, '/plan'), when: dayIndex(it.due) < today ? 'Overdue' : 'Today' });
+      if (store.shareRequests[p.id]) out.push({ id: `share-${p.id}`, kind: 'msg', icon: '✉', title: `Sharing request sent to ${p.first}`, sub: 'Waiting for her answer. Nothing changes unless she says yes.', href: `${playerHref(p)}?tab=athlete`, when: shortDate(store.shareRequests[p.id]) });
+      for (const n of p.seedNotes) if (today - dayIndex(n[1]) <= 8 && !/Grace/.test(n[0])) out.push({ id: `note-${p.id}-${n[1]}`, kind: 'msg', icon: '✉', title: `${n[0]} left a note on ${p.name}`, sub: n[2].length > 100 ? n[2].slice(0, 99) + '…' : n[2], href: `${playerHref(p)}?tab=notes`, when: shortDate(n[1]), day: dayIndex(n[1]) });
+    }
+    out.push({ id: `synced-${t.id}-${today}`, kind: 'ok', icon: '✓', title: `${t.level} data synced`, sub: `${t.lastSync}. ${t.players.length - stale.length} of ${t.players.length} devices are up to date.`, href: teamHref(t), when: 'Today' });
+  }
+  const order = { sync: 0, step: 1, msg: 2, ok: 3 };
+  return out.sort((a, b) => order[a.kind] - order[b.kind] || (b.day ?? today) - (a.day ?? today));
+}
+const unreadNotifs = team => notifItems(team).filter(n => !store.notifRead.includes(n.id));
+const bellBtn = team => { const n = unreadNotifs(team).length; return btn(`${svgIcon(BELL, 18)}${n ? `<span class="badge" aria-hidden="true">${n}</span>` : ''}`, 'notifs', 'icon-btn bell', `aria-label="Notifications${n ? `, ${n} unread` : ''}"`) };
 
 // ---------- layout ----------
 function header(team) {
   const home = team ? teamHref(team) : '#/teams';
-  return `<header class="header"><a href="${home}" class="brand" aria-label="SmartData home"><span class="logo">S</span>SmartData</a>${team ? `<span class="team-pill">${esc(team.level)}</span>` : ''}<span class="header-spacer"></span>${team && team.players.length ? btn(`⌕ &nbsp; Search ${esc(team.level)} roster… <kbd>/</kbd>`, 'search', 'search-trigger', 'aria-label="Search roster"') : ''}${btn('?', 'help', 'icon-btn help', 'aria-label="Help and glossary"')}${btn('☰', 'menu', 'icon-btn', 'aria-label="Open menu"')}</header><div class="demo-banner"><strong>Prototype demo:</strong> sample data for illustration. Plans, notes and reviews save in this browser. “Today” is ${fmtDate(TODAY, { weekday: 'long', month: 'long', day: 'numeric' })}.</div>`;
+  return `<header class="header"><a href="${home}" class="brand" aria-label="SmartData home"><span class="logo">S</span>SmartData</a>${team ? `<a class="team-pill" href="#/teams" title="Switch team" aria-label="${esc(team.level)} team. Switch team">${esc(team.level)} <span aria-hidden="true">⇄</span></a>` : ''}<span class="header-spacer"></span>${team && team.players.length ? btn(`⌕ &nbsp; Search ${esc(team.level)} roster… <kbd>/</kbd>`, 'search', 'search-trigger', 'aria-label="Search roster"') : ''}${btn('?', 'help', 'icon-btn help', 'aria-label="Help and glossary"')}${bellBtn(team)}${btn('<span aria-hidden="true">☰</span><span class="menu-word">Menu</span>', 'menu', 'icon-btn menu-btn', 'aria-label="Open menu"')}</header><div class="demo-banner"><strong>Prototype demo:</strong> sample data for illustration. Plans, notes and reviews save in this browser. “Today” is ${fmtDate(TODAY, { weekday: 'long', month: 'long', day: 'numeric' })}.</div>${ui.saveFailed ? `<div class="warn save-warn" role="alert"><span>⚠ <strong>Your last change wasn’t saved.</strong> This browser’s storage is full or blocked. The change is on screen but will be lost if you refresh.</span>${btn('Try saving again', 'retry-save', 'btn small')}</div>` : ''}`;
 }
 const shell = (team, body) => `${header(team)}<main class="shell" id="main">${body}</main>`;
 const back = (href, label) => `<a class="link back" href="${href}">← ${esc(label)}</a>`;
@@ -189,7 +222,7 @@ function dashboardPage(team) {
   const d = winDays();
   const cards = ['distance', 'load', 'sleep', 'hrv'].map(k => trendCard(teamHref(team, `/trends/${k}`), k, teamStat(team, k, d), tSeries(team, k))).join('');
   const pct = st => count(st) / n * 100;
-  return shell(team, `<section class="card pad dash-top"><div><h1>${esc(team.name)} · ${esc(team.level)}</h1><p class="muted">Fall 2026 season · ${n} players · Data synced ${esc(team.lastSync.toLowerCase())} · ${a(teamHref(team, '/roster'), 'View all players →')}</p></div>
+  return shell(team, `${back('#/teams', 'All teams')}<section class="card pad dash-top"><div><h1>${esc(team.name)} · ${esc(team.level)}</h1><p class="muted">Fall 2026 season · ${n} players · Data synced ${esc(team.lastSync.toLowerCase())} · ${a(teamHref(team, '/roster'), 'View all players →')}</p></div>
   <div class="dash-avail"><div class="upper">Availability today</div><div class="stackbar" aria-hidden="true" style="margin:10px 0"><span style="width:${pct('Full go')}%;background:#17995c"></span><span style="width:${pct('Modified')}%;background:#f0a020"></span><span style="width:${pct('Out')}%;background:#db3d3d"></span></div><div class="row wrap small" style="gap:18px">${a(teamHref(team, '/roster?status=Full go'), `<strong>${count('Full go')}</strong> full go`, 'plain')}${a(teamHref(team, '/roster?status=Modified'), `<strong>${count('Modified')}</strong> modified`, 'plain')}${a(teamHref(team, '/roster?status=Out'), `<strong>${count('Out')}</strong> out`, 'plain')}</div></div></section>
   <div class="dashboard"><section class="card list-card"><div class="section-head" style="padding:24px 28px;margin:0"><div class="row wrap"><h2>Flagged players</h2>${chip(`${flagged.length} flagged`, flagged.length ? 'red' : 'green')}</div>${a(teamHref(team, '/flags'), 'See all →')}</div>${flagged.length ? flagged.slice(0, 6).map(p => playerRow(p, 'flag', 'dashboard')).join('') : '<p class="empty">No one is outside her normal range this week.</p>'}${flagged.length > 6 ? `<div class="list-foot">${a(teamHref(team, '/flags'), `+ ${flagged.length - 6} more flagged`)}</div>` : ''}</section>
   <div class="stack">${weekCard(team)}
@@ -317,7 +350,7 @@ function trendListPage(team, p) {
   const inCat = (m, c) => c === 'All' || c === m.group || (c === 'Flagged' && (p ? flaggedKeys.includes(m.key) : statFor(m.key).tone === 'bad'));
   const body = GROUPS.map(g => {
     const ms = METRICS.filter(m => m.group === g && inCat(m, ui.filter) && (p || m.key !== 'minutes'));
-    return ms.length ? `<section class="trend-section"><h2>${g}</h2><div class="grid4">${ms.map(m => trendCard(href(m.key), m.key, statFor(m.key), seriesFor(m.key), p)).join('')}</div></section>` : '';
+    return ms.length ? `<section class="trend-section"><h2 class="trend-name">${groupIcon(g)}${esc(g)}</h2><div class="grid4">${ms.map(m => trendCard(href(m.key), m.key, statFor(m.key), seriesFor(m.key), p)).join('')}</div></section>` : '';
   }).join('');
   return shell(team, `${p ? back(playerHref(p), p.name) : back(teamHref(team), 'Team overview')}<div class="page-heading"><h1>${p ? `${esc(p.first)}’s trends` : 'Team trends'}</h1><p class="muted">${p ? esc(p.name) : esc(teamLabel(team)) + ' · team averages'} · ${esc(winLabel())} vs. ${p ? 'her' : 'the team’s'} normal</p></div>
   <div class="row between wrap">${windowToggle()}${legend()}</div><div class="filterbar">${cats.map(c => btn(`${c} · ${METRICS.filter(m => inCat(m, c) && (p || m.key !== 'minutes')).length}`, 'filter', `filter ${ui.filter === c ? 'active' : ''}`, `data-value="${c}"`)).join('')}</div>${body || '<p class="empty card">Nothing in this category.</p>'}`);
@@ -343,12 +376,34 @@ function trendDetailPage(team, p, key, from) {
   const who = p ? 'Her' : 'Team';
   const cards = [[`${winLabel()[0].toUpperCase()}${winLabel().slice(1)}`, `${fmt(key, s.current)} <small>${esc(m.unit)}</small>`], [`${who} normal`, `${fmt(key, s.normal)} <small>${key === 'acwr' ? 'safe range 0.8–1.3×' : key === 'balance' ? `range ${Math.round(s.normal - s.spread)}–${Math.round(s.normal + s.spread)}% on left` : `range ${fmt(key, s.normal - s.spread)}–${fmt(key, s.normal + s.spread)}`}</small>`], ['Change', chip(s.text, TONE[s.tone])]];
   if (p && ts) cards.push(['Team average', `${fmt(key, ts.current)} <small>${esc(m.unit)}</small>`]);
+  const ctxStr = p ? `player:${p.teamId}:${p.id}` : `team:${team.id}`;
+  const asks = p ? [flagged ? 'Why is she flagged?' : 'How is she trending?', `Compare her ${lname(key)} to the team`, 'What should I change this week?'] : [`Tell me about team ${lname(key)}`, 'Who should I check in with today?', 'Whose devices haven’t synced?'];
+  const readCard = `<section class="card pad agent-read" style="margin-top:20px"><div class="upper agent-up">✦ Agent’s read</div><p class="read-text">${trendRead(team, p, key, s, d)}</p><div class="chat-actions"><span class="small muted">Ask the Agent:</span>${asks.map(q => btn(esc(q), 'chat', 'chip-btn', `data-ctx="${ctxStr}" data-q="${esc(q)}"`)).join('')}</div><div class="row wrap read-tools">${btn('Copy summary', 'copy-trend', 'btn small secondary')}${btn('Download data (CSV)', 'export-trend', 'btn small secondary')}<span class="tiny muted">To share with other staff.</span></div></section>`;
+  // Related trends: the metrics the Agent reads together with this one, then the rest of its category.
+  const relKeys = (RELATED[familyOf(key)] || []).concat(METRICS.filter(x => x.group === m.group).map(x => x.key)).filter((k, i, arr) => k !== key && arr.indexOf(k) === i && (p || k !== 'minutes')).slice(0, 4);
+  const related = relKeys.length ? `<section class="trend-section"><h2>Related trends</h2><p class="muted small">Look at these with ${esc(lname(key))} to see what may be driving it. ${esc(winLabel()[0].toUpperCase() + winLabel().slice(1))}.</p><div class="grid4">${relKeys.map(k => trendCard(p ? playerHref(p, `/trends/${k}`, from || 'trends') : teamHref(team, `/trends/${k}`), k, p ? playerStat(p, k, d) : teamStat(team, k, d), p ? seriesOf(p, k) : tSeries(team, k), p)).join('')}</div></section>` : '';
   return shell(team, `${backTo}<div class="section-head wrap"><div><div class="row wrap"><h1>${p ? '' : 'Team '}${esc(m.name)}</h1>${flagged ? chip('Flagged', 'red') : ''}</div><p class="muted" style="margin-top:8px">${p ? esc(p.name) : esc(teamLabel(team)) + ' · team average'} · ${esc(m.source)}</p></div>${p ? agentBtn(`Ask about ${p.first}’s ${m.name.toLowerCase()}`, `player:${p.teamId}:${p.id}`, `Tell me about her ${m.name.toLowerCase()}`) : agentBtn('Ask about this trend', `team:${team.id}`, `Tell me about team ${m.name.toLowerCase()}`)}</div>
   <div class="row between wrap" style="margin-bottom:20px">${windowToggle()}<span class="muted small">${esc(winLabel())} vs. ${p ? 'her' : 'team'} normal (${shortDate(SEASON_START)} – ${shortDate(dateAt(NORMAL_DAYS - 1))})</span></div>
   <div class="grid4">${cards.map(([l, v]) => `<div class="card metric"><span class="muted small">${esc(l)}</span><strong>${v}</strong></div>`).join('')}</div>
   <section class="card pad" style="margin-top:20px"><div class="section-head wrap"><h2>${esc(m.name)} · ${esc(winLabel())}</h2><div class="legend"><span><i class="line" style="border-color:${TONE_COLOR[s.tone]}"></i>${p ? esc(p.first) : 'Team average'}</span>${p ? '<span><i class="line gray"></i>Team average</span>' : ''}<span><i class="swatch"></i>${p ? 'Her' : 'Team'} normal range</span>${markers.length ? '<span><i class="line purple"></i>Events</span>' : ''}</div></div>${chart(series, key, { days: m.kind === 'test' ? Math.max(d, 42) : d, normal: s.normal, spread: s.spread, tone: s.tone, large: true, markers, compare: p ? tSeries(team, key) : null })}<p class="muted small" style="margin-top:8px">Hover over the chart to see each day’s value.</p></section>
   ${mv ? `<section class="card pad" style="margin-top:20px"><h2>Share of load on ${her} ${mv.side} leg, by movement</h2><p class="muted small" style="margin:6px 0 16px">${esc(winLabel())}. 50% means both legs share the work evenly.</p>${[['Running', mv.running], ['Cutting', mv.cutting], ['Decelerating', mv.decel]].map(([l, v]) => `<div class="zone"><span>${l}</span><span class="bar"><span style="width:${v}%;background:${v >= 60 ? '#db3d3d' : v >= 55 ? '#f0a020' : '#2663eb'}"></span><i class="mid"></i></span><strong>${v}%</strong></div>`).join('')}</section>` : ''}
-  <section class="card pad" style="margin-top:20px"><h2>About this metric</h2><p class="muted" style="margin-top:12px">${esc(m.about)}</p><p class="small muted" style="margin-top:10px"><strong>Source:</strong> ${esc(m.source)}${m.flag ? ` · <strong>Flag rule:</strong> ${esc(flagRule(m))}` : ''}</p></section>`);
+  ${readCard}
+  <section class="card pad" style="margin-top:20px"><h2>About this metric</h2><p class="muted" style="margin-top:12px">${esc(m.about)}</p><p class="small muted" style="margin-top:10px"><strong>Source:</strong> ${esc(m.source)}${m.flag ? ` · <strong>Flag rule:</strong> ${esc(flagRule(m))}` : ''}</p></section>
+  ${related}`);
+}
+/** One plain-language read of a trend, built from the same numbers as the tiles above it. */
+function trendRead(team, p, key, s, d) {
+  const m = M[key], val = v => esc(key === 'balance' ? `${fmt(key, v)} left / right` : key === 'imbalance' ? `${fmt(key, v)}%` : key === 'acwr' ? fmt(key, v) : `${fmt(key, v)} ${m.unit}`);
+  if (s.missing) return p ? `There is no ${esc(lname(key))} data for ${esc(p.first)} in this period.` : 'There is no data for this metric in this period.';
+  let html = `${p ? `${esc(p.first)}’s ${esc(lname(key))}` : `Team ${esc(lname(key))}`} is <strong>${val(s.current)}</strong> over the ${esc(winLabel())}. ${p ? 'Her' : 'The team’s'} normal is ${val(s.normal)} (${esc(s.text.toLowerCase())}). `;
+  if (p) {
+    html += flags(p).some(f => f.key === key) ? `This is one of her active flags. <a class="link" href="${playerHref(p, '/analysis')}">Open the Agent analysis →</a>` : s.tone === 'watch' ? 'It is moving toward the edge of her normal range, but it is not flagged.' : 'It is inside her normal range.';
+  } else {
+    const outl = team.players.filter(x => sharesKey(x, key) && playerStat(x, key, d).tone === 'bad');
+    html += outl.length ? `${outl.length} player${outl.length === 1 ? ' is' : 's are'} outside their own normal on this metric: ${outl.slice(0, 6).map(x => `<a class="link" href="${playerHref(x, `/trends/${key}`)}">${esc(x.name)}</a>`).join(', ')}${outl.length > 6 ? ` and ${outl.length - 6} more` : ''}.` : 'No player is outside her own normal on this metric.';
+    if (WELLNESS_KEYS.includes(key)) html += ` ${team.players.filter(x => x.sharing?.wellness).length} of ${team.players.length} players share this data.`;
+  }
+  return html;
 }
 const flagRule = m => m.key === 'acwr' ? `above ${m.flag.above}× or below ${m.flag.below}×` : m.flag.pts ? `${m.risk === 'both' ? 'moves' : m.risk === 'up' ? 'rises' : 'drops'} ${m.flag.pts}+ points from her normal${m.flag.abs ? ` or goes above ${m.flag.abs}%` : ''}` : `${m.risk === 'up' ? 'rises' : 'drops'} ${m.flag.pct}%+ from her normal, averaged over the last ${FLAG_WINDOW} days`;
 
@@ -368,9 +423,10 @@ const planName = (p, plan = getPlan(p)) => `${p.first}’s ${(plan?.title || pla
 function stepInPlan(p, step) { const plan = getPlan(p); return plan?.items.find(it => it.stepId === step.id || it.text === step.text) }
 
 // ---------- pages: player ----------
-function playerPage(team, p, from) {
+function playerPage(team, p, from, tab) {
+  if (tab && !ui.pTab) ui.pTab = tab;
   const fl = flags(p), f = fl[0], plan = getPlan(p), rev = store.reviewed[p.id];
-  const backs = { roster: [teamHref(team, '/roster'), 'Roster'], flags: [teamHref(team, '/flags'), 'Flags'], search: [teamHref(team), 'Team overview'], dashboard: [teamHref(team), 'Team overview'] };
+  const backs = { roster: [teamHref(team, '/roster'), 'Roster'], flags: [teamHref(team, '/flags'), 'Flags'], search: [teamHref(team), 'Team overview'], dashboard: [teamHref(team), 'Team overview'], analysis: [playerHref(p, '/analysis'), 'Agent analysis'] };
   const [bh, bl] = backs[from] || backs.dashboard;
   const stale = p.stale && !syncedIds.has(p.id);
   const d = winDays();
@@ -401,31 +457,61 @@ function analysisPage(team, p) {
   // Plain words instead of arrows: an up-arrow could be misread as 'the number went up'.
   const dir = { worse: ['Getting worse', 'tone-text-bad'], better: ['Improving', 'tone-text-good'], steady: ['Holding steady', ''] }[g.trend] || ['Holding steady', ''];
   const likeColor = { Likely: 'red', Possible: 'amber', Unlikely: '' };
-  const tile = (label, body, hint = '') => `<div class="card metric glance" ${hint ? `title="${esc(hint)}"` : ''}><span class="upper">${label}</span>${body}</div>`;
   const mt = an.match || { status: '—', tone: '', text: '' };
-  const glance = `<div class="grid4 glance-row">
-    ${tile('Concern', `<strong class="${riskColor ? `tone-text-${riskColor === 'red' ? 'bad' : 'watch'}` : ''}">${esc(risk.level)}</strong><p class="small muted">Watch for: ${esc(risk.text.charAt(0).toLowerCase() + risk.text.slice(1))}.</p><p class="tiny muted" style="margin-top:6px">${g.started ? `Flagged ${esc(shortDate(g.started))} · ${g.daysAgo} day${g.daysAgo === 1 ? '' : 's'} ago` : ''}</p>`)}
-    ${tile(`Next match · ${esc(fmtDate(mt.date || TODAY, { weekday: 'short', month: 'short', day: 'numeric' }))}`, `<strong class="tone-text-${mt.tone === 'red' ? 'bad' : mt.tone === 'green' ? 'good' : 'watch'}">${esc(mt.status)}</strong><p class="small muted">${esc(mt.text)}</p>`, 'Suggestion for the head coach. The final call is the medical staff’s.')}
-    ${tile('Direction', `<strong class="${dir[1]}">${dir[0]}</strong><p class="small muted">${esc((g.trendText || '').replace(/^[^:]*:\s*/, '').replace(/^Holding steady at /, ''))}</p>`)}
-    ${tile('Confidence', `<strong>${esc(g.confidence || '—')}</strong><p class="small muted">${esc(g.confidenceWhy || '')}</p>`, 'She hasn’t reported pain or effort ratings yet. See “Ask her” below.')}</div>`;
   const tl = an.timeline, tlStat = tl ? playerStat(p, tl.key, FLAG_WINDOW) : null;
   const timelineCard = tl ? `<section class="card pad"><div class="section-head wrap"><h2>How it developed</h2>${a(trendHref(tl.key), 'See the full trend →', 'link small')}</div><p class="muted small" style="margin:-10px 0 8px">${esc(M[tl.key].name)} · last ${tl.days || 42} days · shaded band is her normal range</p>
     ${chart(seriesOf(p, tl.key), tl.key, { days: tl.days || 42, large: true, W: 1200, H: 300, normal: tlStat.normal, spread: tlStat.spread, tone: an.flag.tone, markers: tl.events.map(e => ({ i: e.i, n: e.n, label: e.title })) })}
     <ol class="events">${tl.events.map(e => `<li><span class="num">${e.n}</span><div><span class="small muted">${esc(shortDate(e.date))}</span><strong>${esc(e.title)}</strong>${e.detail ? `<p class="muted small">${esc(e.detail)}</p>` : ''}</div></li>`).join('')}</ol></section>` : '';
-  const causesCard = `<section class="card pad"><h2>Possible causes</h2><p class="muted small" style="margin-top:6px">The Agent checked these explanations against her data. Unlikely ones are shown so you can see what was ruled out.</p>${(an.causes || []).map(c => `<div class="cause ${c.likelihood === 'Unlikely' ? 'unlikely' : ''}"><div class="cause-chip">${chip(c.likelihood, likeColor[c.likelihood])}</div><div><strong>${esc(c.title)}</strong><p class="muted small" style="margin-top:4px">${esc(c.evidence)}</p>${c.key && M[c.key] ? a(trendHref(c.key), `See the data: ${esc(M[c.key].name)} →`, 'link small') : ''}</div></div>`).join('')}</section>`;
   const mattersCard = `<div class="matters"><h3>Why it matters</h3><p class="muted" style="margin-top:8px">${esc(an.matters || '')}</p>${an.watch?.length ? `<p class="upper" style="margin:18px 0 8px">Escalate if</p><ul class="watch">${an.watch.map(w => `<li><span aria-hidden="true">⚠</span>${esc(w)}</li>`).join('')}</ul>` : ''}<p class="tiny muted" style="margin-top:12px">Escalation thresholds are suggestions; follow your medical staff’s protocol.</p></div>`;
-  const stepsCard = `<section class="card pad"><h2>Recommended next steps</h2><p class="muted small" style="margin-top:6px">Adding a step puts it in <strong>${esc(planName(p))}</strong>${plan ? '' : ' (we’ll start the plan for you)'}. You can edit or remove it there.</p>${an.steps.map((s, i) => { const added = stepInPlan(p, s), dis = dismissed.includes(s.id); return dis ? `<div class="step dismissed"><span class="muted small">Dismissed: ${esc(s.text)}</span>${btn('Restore', 'restore-step', 'link small', `data-step="${s.id}"`)}</div>` : `<div class="step"><div><div class="row wrap" style="gap:8px;margin-bottom:4px">${s.owner ? chip(`Owner: ${ownerLabel(s.owner)}`) : ''}</div><strong>${i + 1}. ${esc(s.text)}</strong><p class="muted small" style="margin-top:4px">${esc(s.detail)}</p>${s.why ? `<details class="step-why small"><summary>Why this helps</summary><p>${esc(s.why)}</p></details>` : ''}${s.recheck ? `<div style="margin-top:8px">${chip(`↻ ${s.recheck}`, 'purple')}</div>` : ''}</div><div class="step-actions">${added ? `${chip('Added ✓', 'green')} ${a(playerHref(p, '/plan', 'analysis'), 'View plan', 'link small')}` : `${btn(`Add to ${esc(pTitle.toLowerCase())}`, 'add-step', 'btn small', `data-step="${s.id}"`)}${btn('Dismiss', 'dismiss-step', 'link small muted', `data-step="${s.id}" aria-label="Dismiss: ${esc(s.text)}"`)}`}</div></div>` }).join('')}</section>`;
   const askCard = an.ask?.length ? `<section class="card pad ask-card"><h2>What the data can’t tell you</h2><p class="muted small" style="margin-top:6px">Wearables don’t measure pain or how hard training feels. Ask ${esc(p.first)} before you change her plan:</p><ol class="ask-list">${an.ask.map(q => `<li>${esc(q)}</li>`).join('')}</ol><form id="checkin-form" class="stack" style="gap:8px;margin-top:14px"><label class="small"><strong>Log her answers</strong><textarea class="input" name="text" rows="3" placeholder="e.g. Right hamstring 2/10 when sprinting, left hip a bit sore after Saturday." required></textarea></label><div><button class="btn small">Save as a note</button></div></form></section>` : '';
   const compareCard = `<section class="card pad"><h2>Compared with her normal and the team</h2><p class="muted small" style="margin-top:6px">Last ${FLAG_WINDOW} days. Mini charts show the last 28 days.</p><div class="table-scroll"><table class="compare"><thead><tr><th>Metric</th><th>Last ${FLAG_WINDOW} days</th><th>Normal</th><th>Team</th><th>Change</th><th class="spark-col">28 days</th></tr></thead><tbody>${(an.related || []).filter(k => M[k]).map(k => { const s = playerStat(p, k, FLAG_WINDOW), ts = teamStat(team, k, FLAG_WINDOW); return `<tr><td>${a(trendHref(k), esc(M[k].name), 'link small')}</td><td><strong>${esc(fmt(k, s.current))}</strong><span class="tiny muted unit">${esc(M[k].unit)}</span></td><td>${esc(fmt(k, s.normal))}</td><td>${esc(fmt(k, ts.current))}</td><td>${chip(s.text.replace(' vs. normal', '').replace(/ · (within|above|below) 0\.8–1\.3/, (m, w) => w === 'within' ? ' · OK' : ` · ${w}`).replace('Steady', 'Steady'), TONE[s.tone])}</td><td class="spark-col">${chart(seriesOf(p, k), k, { days: 28, normal: s.normal, spread: s.spread, tone: s.tone, H: 40 }).replace(/<div class="chart-labels"[\s\S]*$/, '')}</td></tr>` }).join('')}</tbody></table></div></section>`;
   const feedbackCard = `<section class="card pad"><p class="small"><strong>Based on:</strong> <span class="muted">${esc(an.dataUsed || '')}</span></p><div class="feedback">${ui.feedbackOpen ? `<form id="feedback-form" class="stack" style="gap:10px"><label class="small"><strong>What’s off about this analysis?</strong><textarea class="input" name="text" rows="3" placeholder="e.g. Her hamstring was cleared last week; the imbalance is from a new boot." required></textarea></label><div class="row"><button class="btn small">Send feedback</button>${btn('Cancel', 'feedback-cancel', 'btn small secondary')}</div></form>` : `<span class="small muted">Generated ${esc(fmtDate(TODAY))}, 7:15 AM. Was this right?</span><span class="row">${btn('👍 Helpful', 'feedback-yes', 'btn small secondary')}${btn('Something’s off', 'feedback-no', 'btn small secondary')}</span>`}</div></section>`;
-  const tabs = [['causes', 'Possible causes', causesCard], ['timeline', 'How it developed', timelineCard], ['compare', 'Compare', compareCard], ['ask', `Ask ${p.first}`, askCard], ['matters', 'Why it matters', `<section class="card pad"><h2>Why it matters</h2><p class="muted" style="margin-top:10px">${esc(an.matters || '')}</p><p class="tiny muted" style="margin-top:12px">Escalation thresholds are suggestions; follow your medical staff’s protocol.</p></section>`]].filter(t => t[2]);
+  const first = esc(p.first), ctxStr = `player:${p.teamId}:${p.id}`;
+  // --- Agent's take: one conclusion, the flagged number and how sure the Agent is ---
+  const fs = playerStat(p, an.flag.key, FLAG_WINDOW), fside = an.flag.key === 'balance' ? (fs.current >= 50 ? 'left' : 'right') : null;
+  const flagTile = `<div class="flag-tile"><div class="row wrap" style="gap:6px">${chip(`${risk.level} concern`, riskColor)}${chip(an.flag.category, 'purple')}</div><strong class="flag-num">${esc(valText(an.flag.key, fs.current, fside))}</strong><p class="small">${fside ? `of her load is on her ${fside} leg` : esc(M[an.flag.key].name)}</p><p class="tiny muted">Her normal: ${esc(valText(an.flag.key, fs.normal, fside))} · last ${FLAG_WINDOW} days${g.started ? ` · flagged ${esc(shortDate(g.started))}` : ''}</p>${a(trendHref(an.flag.key), 'See the data →', 'link small')}</div>`;
+  const take = `<section class="card take"><div class="take-main"><div class="upper agent-up">✦ Agent’s take</div><h2>${esc(an.summary)}</h2><p class="muted">${esc(an.detail)}</p>
+    <dl class="take-meta"><div><dt>Direction</dt><dd><strong class="${dir[1]}">${dir[0]}</strong> <span class="muted">${esc((g.trendText || '').replace(/^[^:]*:\s*/, '').replace(/^Holding steady at /, ''))}</span></dd></div><div><dt>Confidence</dt><dd><strong>${esc(g.confidence || '—')}</strong> <span class="muted">${esc(g.confidenceWhy || '')}</span></dd></div></dl>
+    ${an.also?.length ? `<p class="small" style="margin-top:14px">Also outside her normal: ${an.also.map(x => a(trendHref(x.key), esc(flagShort(p, x)), 'chip red linkchip')).join(' ')}</p>` : ''}</div>${flagTile}</section>`;
+  // --- Why this was flagged: the three explanations the Agent ranks highest, each with its number and its data ---
+  const causes = an.causes || [], topCauses = causes.slice(0, 3), otherCauses = causes.slice(3);
+  const mv = an.family === 'balance' ? movement(p, FLAG_WINDOW) : null;
+  const causeViz = (c, i) => {
+    if (!c.key || !M[c.key]) return '';
+    const s = playerStat(p, c.key, FLAG_WINDOW); if (s.missing) return '';
+    const side = c.key === 'balance' ? (s.current >= 50 ? 'left' : 'right') : null;
+    const tone = c.likelihood === 'Unlikely' ? '' : s.tone === 'bad' ? 'tone-text-bad' : s.tone === 'watch' ? 'tone-text-watch' : '';
+    let html = `<p class="why-num"><strong class="${tone}">${esc(valText(c.key, s.current, side))}</strong><span class="small muted">${side ? `on her ${side} leg · ` : ''}her normal ${esc(valText(c.key, s.normal, side))}</span></p>`;
+    if (c.key === 'acwr') { const pos = v => Math.max(0, Math.min(100, (v - 0.4) / 1.6 * 100)); html += `<div class="range" role="img" aria-label="Workload ratio ${s.current.toFixed(2)}. Safe range 0.8 to 1.3."><span class="safe" style="left:${pos(0.8)}%;width:${pos(1.3) - pos(0.8)}%"></span><i style="left:${pos(s.current)}%;background:${s.current > 1.3 || s.current < 0.8 ? '#db3d3d' : '#17995c'}"></i></div><p class="tiny muted">Green band = usual safe range, 0.8–1.3×</p>` }
+    if (c.key === 'balance' && mv && i === 0) html += `<div class="why-bars">${[['Running', mv.running], ['Cutting', mv.cutting], ['Decelerating', mv.decel]].map(([l, v]) => `<div class="zone"><span class="small">${l}</span><span class="bar"><span style="width:${v}%;background:${v >= 60 ? '#db3d3d' : v >= 55 ? '#f0a020' : '#2663eb'}"></span><i class="mid"></i></span><strong class="small">${v}%</strong></div>`).join('')}<p class="tiny muted">Share of load on her ${mv.side} leg by movement. The white line is 50%.</p></div>`;
+    return html;
+  };
+  const whyCards = `<section class="why"><div class="section-head wrap" style="margin:28px 0 12px"><div><h2>Why this was flagged</h2><p class="muted small" style="margin-top:4px">Possible causes the Agent checked against her data. They are possibilities, not a diagnosis. Open the data before you act.</p></div></div><div class="why-grid">${topCauses.map((c, i) => `<article class="card why-card ${c.likelihood === 'Unlikely' ? 'unlikely' : ''}"><div class="row between wrap" style="gap:6px">${chip(c.likelihood, likeColor[c.likelihood])}${c.key && M[c.key] ? `<span class="upper">${esc(M[c.key].name)}</span>` : ''}</div><h3>${esc(c.title)}</h3>${causeViz(c, i)}<p class="muted small">${esc(c.evidence)}</p>${c.key && M[c.key] ? a(trendHref(c.key), `See the data: ${esc(M[c.key].name)} →`, 'see') : ''}</article>`).join('')}</div></section>`;
+  const otherCard = otherCauses.length ? `<section class="card pad"><h2>Other causes checked</h2><p class="muted small" style="margin-top:6px">Shown so you can see what the Agent ruled out and why.</p>${otherCauses.map(c => `<div class="cause ${c.likelihood === 'Unlikely' ? 'unlikely' : ''}"><div class="cause-chip">${chip(c.likelihood, likeColor[c.likelihood])}</div><div><strong>${esc(c.title)}</strong><p class="muted small" style="margin-top:4px">${esc(c.evidence)}</p>${c.key && M[c.key] ? a(trendHref(c.key), `See the data: ${esc(M[c.key].name)} →`, 'link small') : ''}</div></div>`).join('')}</section>` : '';
+  // --- One conversation with the Agent, on the page, already about this athlete ---
+  const thread = ui.chat.threads[`p:${p.id}`] || [];
+  const sugg = ['Why is she flagged?', 'What should I change this week?', 'How is her plan going?', 'Compare her to the team'];
+  const chatCard = `<section class="card pad chat-inline" id="agent-chat"><div class="row"><span class="agent-star" aria-hidden="true">✦</span><div><h2>Chat with the Agent</h2><p class="muted small">Ask about ${first}’s flag, her numbers, or what to change next. It already knows you are looking at ${first}.</p></div></div>
+    <div class="chat-thread" id="inline-thread" aria-live="polite"><div class="chat-msg agent-msg">I flagged ${first} for this: ${esc(h.title.charAt(0).toLowerCase() + h.title.slice(1))}. Ask me about any number on this page, her plan, or how she compares with the team.</div>${thread.map(m => m.role === 'user' ? `<div class="chat-msg user-msg">${esc(m.text)}</div>` : `<div class="chat-msg agent-msg">${m.html}</div>`).join('')}</div>
+    <div class="chat-actions"><span class="small muted">Try asking:</span>${sugg.map(s => btn(esc(s), 'suggest', 'chip-btn', `data-value="${esc(s)}" data-ctx="${ctxStr}" data-inline="1"`)).join('')}</div>
+    <form class="row" id="inline-chat-form" data-ctx="${ctxStr}" style="margin-top:14px"><input class="input grow" name="message" placeholder="Ask the Agent about ${first}…" aria-label="Message the Agent about ${first}" autocomplete="off"><button class="btn agent" aria-label="Send">↑</button></form><p class="tiny muted" style="margin-top:8px">Demo agent: answers are built from the sample data with simple rules, not a live AI model.</p></section>`;
+  // --- Plan column: recommended steps, what already limits her, and the next check-in ---
+  const open = an.steps.filter(s => !stepInPlan(p, s) && !dismissed.includes(s.id));
+  const stepsCard = `<section class="card pad plan-col-card"><h2>Plan for ${first}</h2><p class="muted small" style="margin-top:6px">${an.steps.length} steps recommended by the Agent. Adding a step puts it in <strong>${esc(planName(p))}</strong>${plan ? '' : ' (we’ll start the plan for you)'}. You can edit or remove it there.</p>${an.steps.map((s, i) => { const added = stepInPlan(p, s), dis = dismissed.includes(s.id); return dis ? `<div class="step dismissed"><span class="muted small">Dismissed: ${esc(s.text)}</span>${btn('Restore', 'restore-step', 'link small', `data-step="${s.id}"`)}</div>` : `<div class="step"><span class="step-num" aria-hidden="true">${i + 1}</span><div class="step-body"><strong>${esc(s.text)}</strong><p class="muted small" style="margin-top:4px">${esc(s.detail)}</p>${s.why ? `<details class="step-why small"><summary>Why this helps</summary><p>${esc(s.why)}</p></details>` : ''}<div class="row wrap plan-meta">${s.owner ? chip(`Owner: ${ownerLabel(s.owner)}`) : ''}${s.recheck ? chip(`↻ ${s.recheck}`, 'purple') : ''}</div><div class="step-actions">${added ? `${chip('Added ✓', 'green')} ${a(playerHref(p, '/plan', 'analysis'), 'View plan', 'link small')}` : `${btn(`Add to ${esc(pTitle.toLowerCase())}`, 'add-step', 'btn small', `data-step="${s.id}" aria-label="Add to ${esc(pTitle.toLowerCase())}: ${esc(s.text)}"`)}${btn('Dismiss', 'dismiss-step', 'link small muted', `data-step="${s.id}" aria-label="Dismiss: ${esc(s.text)}"`)}`}</div></div></div>` }).join('')}
+    <div class="plan-col-foot">${open.length > 1 ? btn(`Add all ${open.length} to ${esc(pTitle.toLowerCase())}`, 'add-all-steps', 'btn agent full') : ''}${a(playerHref(p, '/plan', 'analysis'), plan ? `View ${esc(planName(p))} →` : 'Start a plan without these steps →', 'link small')}</div></section>`;
+  // Restrictions stay visible where the decision is made (they used to live only on the player page).
+  const notes = (store.notes[p.id] || []).concat(p.seedNotes.map(([author, date, text]) => ({ author, date, text })));
+  const restrictCard = `<section class="card pad restrict"><div class="row between wrap"><h3>Current restrictions</h3>${statusChip(p)}</div>${p.statusReason ? `<p class="small" style="margin-top:8px"><strong>${esc(p.statusReason)}</strong><span class="muted"> · since ${esc(shortDate(p.statusSince))}</span></p>` : `<p class="small muted" style="margin-top:8px">No restrictions on file.</p>`}${notes.slice(0, 2).map(n => `<div class="restrict-note"><span class="tiny muted">${esc(n.author.split(' · ')[0])} · ${esc(shortDate(n.date))}</span><p class="small">${esc(n.text)}</p></div>`).join('')}${plan?.items.length ? `<p class="tiny muted" style="margin-top:10px">Already in ${esc(planName(p, plan))}: ${esc(plan.items.filter(it => !it.done).slice(0, 2).map(it => it.text.split(':')[0]).join('; '))}${plan.items.length > 2 ? ` and ${plan.items.length - 2} more` : ''}.</p>` : ''}<p class="small" style="margin-top:10px">${a(`${playerHref(p)}?from=analysis&tab=notes`, `All notes (${notes.length}) →`, 'link small')}</p><p class="tiny muted" style="margin-top:6px">Check the steps above against these before you add them.</p></section>`;
+  const nextStep = an.steps.filter(s => s.due && !dismissed.includes(s.id)).sort((x, y) => dayIndex(x.due) - dayIndex(y.due))[0];
+  const checkinCard = `<section class="card pad checkin">${nextStep ? `<div><div class="upper">Next check-in</div><h3>${esc(fmtDate(nextStep.due, { weekday: 'long', month: 'short', day: 'numeric' }))}</h3><p class="small">${esc(nextStep.text)}. ${esc(nextStep.detail)}.</p></div>` : ''}<div><div class="upper">Next match · ${esc(fmtDate(mt.date || TODAY, { weekday: 'short', month: 'short', day: 'numeric' }))}</div><h3 class="tone-text-${mt.tone === 'red' ? 'bad' : mt.tone === 'green' ? 'good' : 'watch'}">${esc(mt.status)}</h3><p class="small">${esc(mt.text)}</p><p class="tiny muted" style="margin-top:6px">A suggestion for the head coach. The final call is the medical staff’s.</p></div></section>`;
+  const tabs = [['timeline', 'How it developed', timelineCard], ['causes', 'Other causes checked', otherCard], ['compare', 'Compare', compareCard], ['ask', `Ask ${p.first}`, askCard], ['matters', 'Why it matters', `<section class="card pad">${mattersCard}</section>`]].filter(t => t[2]);
   const cur = tabs.find(t => t[0] === ui.anTab) || tabs[0];
-  const evidence = `<section class="evidence"><div class="section-head wrap" style="margin:32px 0 12px"><div><h2>The evidence</h2><p class="muted small" style="margin-top:4px">Check the Agent’s reasoning before you act.</p></div></div>${tabSet('an', 'The evidence', tabs, cur, 'an-tab')}<div class="an-foot">${feedbackCard}</div></section>`;
-  return shell(team, `${back(playerHref(p), p.name)}<div class="section-head wrap analysis-head"><div><h1>✦ Agent analysis</h1><p class="muted" style="margin-top:8px">${esc(p.name)} · ${esc(h.title)} · ${esc(windowNote)}</p></div><div class="row wrap">${store.reviewed[p.id]?.key === an.flag.key ? `${chip(`Reviewed ${shortDate(store.reviewed[p.id].at)}`, 'green')}${btn('Undo review', 'unreview', 'btn secondary', `data-pid="${p.id}"`)}` : btn('Mark as reviewed', 'review', 'btn secondary', `data-pid="${p.id}"`)}${btn('Copy summary for staff', 'share', 'btn secondary')}${agentBtn(`Ask a follow-up about ${p.first}`, `player:${p.teamId}:${p.id}`)}</div></div>
-  ${glance}
-  <div class="an-row"><section class="card pad"><div class="upper">What’s happening</div><h2 style="margin-top:12px">${esc(an.summary)}</h2><p class="muted" style="margin-top:12px">${esc(an.detail)}</p>${an.also?.length ? `<p class="small" style="margin-top:14px">Also outside her normal: ${an.also.map(x => a(trendHref(x.key), esc(flagShort(p, x)), 'chip red linkchip')).join(' ')}</p>` : ''}${an.watch?.length ? `<p class="upper" style="margin:20px 0 8px">Escalate if</p><ul class="watch">${an.watch.map(w => `<li><span aria-hidden="true">⚠</span>${esc(w)}</li>`).join('')}</ul>` : ''}</section>${stepsCard}</div>
+  const evidence = `<section class="evidence"><div class="section-head wrap" style="margin:32px 0 12px"><div><h2>More evidence</h2><p class="muted small" style="margin-top:4px">Check the Agent’s reasoning before you act.</p></div></div>${tabSet('an', 'More evidence', tabs, cur, 'an-tab')}<div class="an-foot">${feedbackCard}</div></section>`;
+  return shell(team, `${back(playerHref(p), p.name)}<div class="section-head wrap analysis-head"><div class="row"><span class="avatar big flagged">${esc(initials(p.name))}</span><div><h1>✦ Agent analysis</h1><p class="muted" style="margin-top:6px">${esc(p.name)} · ${esc(h.title)} · ${esc(windowNote)}</p></div></div><div class="row wrap">${store.reviewed[p.id]?.key === an.flag.key ? `${chip(`Reviewed ${shortDate(store.reviewed[p.id].at)}`, 'green')}${btn('Undo review', 'unreview', 'btn secondary', `data-pid="${p.id}"`)}` : btn('Mark as reviewed', 'review', 'btn secondary', `data-pid="${p.id}"`)}${btn('Copy summary for staff', 'share', 'btn secondary')}</div></div>
+  <div class="an-layout"><div class="an-main">${take}${whyCards}${chatCard}${checkinCard}</div><aside class="an-side" aria-label="Plan and restrictions">${stepsCard}${restrictCard}</aside></div>
   ${evidence}`);
 }
+
 function planPage(team, p, from) {
   const plan = getPlan(p);
   const backTo = from === 'analysis' ? back(playerHref(p, '/analysis'), 'Agent analysis') : back(playerHref(p), p.name);
@@ -464,7 +550,7 @@ function renderPage() {
     else if (parts[1] === 'p') {
       const p = getPlayer(team, parts[2]);
       if (!p) html = notFound(team);
-      else if (!parts[3]) html = playerPage(team, p, query.from);
+      else if (!parts[3]) html = playerPage(team, p, query.from, query.tab);
       else if (parts[3] === 'trends') html = parts[4] ? trendDetailPage(team, p, parts[4], query.from) : trendListPage(team, p);
       else if (parts[3] === 'analysis') html = analysisPage(team, p);
       else if (parts[3] === 'plan') html = planPage(team, p, query.from);
@@ -484,7 +570,10 @@ function renderOverlay() {
   const team = ui.team || TEAMS[0];
   const panel = (label, body, foot = '', head = `<h2>${label}</h2>`) => `<div class="overlay-backdrop" data-dismiss="true"><aside class="panel" role="dialog" aria-modal="true" aria-label="${esc(label)}"><div class="panel-head row between">${head}${btn('×', 'close', 'icon-btn', 'aria-label="Close"')}</div><div class="panel-body" id="panel-body">${body}</div>${foot}</aside></div>`;
   if (o === 'menu') {
-    root.innerHTML = panel('Menu', `<div class="chat-bubble"><strong>Grace DiCicco</strong><p class="muted small">Strength & conditioning coach · UVM Women’s Soccer</p></div>${ui.team ? `<p class="upper" style="margin:28px 0 8px">${esc(teamLabel(team))}</p>${[['Dashboard', ''], ['Roster', '/roster'], ['Flags', '/flags'], ['Team trends', '/trends']].map(([n, r]) => a(teamHref(team, r), `${n}<span>→</span>`, 'menu-item')).join('')}` : ''}<p class="upper" style="margin:28px 0 8px">General</p>${a('#/teams', 'My teams<span>→</span>', 'menu-item')}${btn('✦ Ask Agent <span>→</span>', 'chat', 'menu-item', `data-ctx="team:${team.id}"`)}${btn('Help & glossary <span>→</span>', 'help', 'menu-item')}${btn('Reset demo data <span>↺</span>', 'reset', 'menu-item')}`, `<div class="panel-foot">${btn('Log out', 'logout', 'btn secondary full')}</div>`);
+    root.innerHTML = panel('Menu', `<div class="chat-bubble"><strong>Grace DiCicco</strong><p class="muted small">Strength & conditioning coach · UVM Women’s Soccer</p></div>${ui.team ? `<p class="upper" style="margin:28px 0 8px">${esc(teamLabel(team))}</p>${[['Dashboard', ''], ['Roster', '/roster'], ['Flags', '/flags'], ['Team trends', '/trends']].map(([n, r]) => a(teamHref(team, r), `${n}<span>→</span>`, 'menu-item')).join('')}` : ''}<p class="upper" style="margin:28px 0 8px">General</p>${a('#/teams', 'My teams<span>→</span>', 'menu-item')}${btn('✦ Ask Agent <span>→</span>', 'chat', 'menu-item', `data-ctx="team:${team.id}"`)}${btn('Notifications <span>→</span>', 'notifs', 'menu-item')}${btn('Help & glossary <span>→</span>', 'help', 'menu-item')}${btn('Reset demo data <span>↺</span>', 'reset', 'menu-item')}`, `<div class="panel-foot">${btn('Log out', 'logout', 'btn secondary full')}</div>`);
+  } else if (o === 'notifs') {
+    const items = notifItems(ui.team), unread = items.filter(n => !store.notifRead.includes(n.id));
+    root.innerHTML = panel('Notifications', `<p class="muted small">Data syncs, re-checks that are due and messages from other staff. Flags are not sent here: they are on the ${ui.team ? a(teamHref(team, '/flags'), 'Flags page', 'link small') : 'Flags page'}.</p>${items.length ? items.map(n => `<a class="notif ${store.notifRead.includes(n.id) ? 'read' : ''}" href="${n.href}" data-action="notif-read" data-id="${esc(n.id)}"><span class="week-icon ${n.kind}" aria-hidden="true">${n.icon}</span><span class="grow"><strong class="small">${esc(n.title)}</strong><span class="muted tiny">${esc(n.sub)}</span></span><span class="tiny muted notif-when">${esc(n.when || '')}${store.notifRead.includes(n.id) ? '' : '<i class="dot blue" title="Unread"></i><span class="sr-only"> unread</span>'}</span></a>`).join('') : '<p class="empty">Nothing new.</p>'}`, `<div class="panel-foot">${unread.length ? btn(`Mark all ${unread.length} as read`, 'notifs-read-all', 'btn secondary full') : '<p class="small muted" style="text-align:center">You’re up to date.</p>'}</div>`);
   } else if (o === 'help') {
     root.innerHTML = panel('Help & glossary', `<h3>How flags work</h3><p class="muted small" style="margin:6px 0 18px">SmartData compares each athlete’s <strong>last ${FLAG_WINDOW} days</strong> with <strong>her own normal</strong>: her average from ${shortDate(SEASON_START)} to ${shortDate(dateAt(NORMAL_DAYS - 1))}. A metric is flagged when it moves past its flag rule below. Flags are suggestions for the staff to review, not diagnoses.</p><h3>Colors</h3><div style="margin:8px 0 18px">${legend()}</div><h3>Time window</h3><p class="muted small" style="margin:6px 0 18px">The 7 days / 28 days / Season buttons change what the trend cards and charts average over. Flags always use the last ${FLAG_WINDOW} days so they don’t change when you switch views.</p><h3>Metrics</h3>${GROUPS.map(g => `<p class="upper" style="margin:16px 0 4px">${g}</p><dl class="glossary">${METRICS.filter(m => m.group === g).map(m => `<dt>${esc(m.name)} <span class="muted small">· ${esc(m.unit)}</span></dt><dd>${esc(m.about)} <em>Source: ${esc(m.source)}.</em>${m.flag ? ` Flagged when it ${esc(flagRule(m))}.` : ''}</dd>`).join('')}</dl>`).join('')}<h3 style="margin-top:20px">Shortcuts</h3><p class="muted small">Press <kbd>/</kbd> to search the roster, <kbd>Esc</kbd> to close panels.</p>`);
   } else if (o === 'search') {
@@ -552,14 +641,16 @@ function agentAnswer(q, ctx) {
   }
   return `I can answer questions about ${p ? `${esc(p.first)}’s flags, plan, and any metric` : 'flags, availability, syncing, and team metrics'} (sleep, HRV, load, balance, sprints…). Try one of the suggestions below${p ? '' : ', or mention a player by name'}.`;
 }
-function sendChat(text) {
+function sendChat(text, inline = false) {
   const ctx = ui.chat.ctx, before = ctxKey(ctx);
   (ui.chat.threads[before] ||= []).push({ role: 'user', text });
   const html = agentAnswer(text, ctx);
-  const after = ctxKey(ctx);
+  const after = inline ? before : ctxKey(ctx);
   if (after !== before) ui.chat.threads[after] = (ui.chat.threads[after] || []).concat({ role: 'user', text });
   ui.chat.threads[after].push({ role: 'agent', html });
-  renderOverlay();
+  if (!inline) { renderOverlay(); return }
+  // Inline chat (Agent analysis): redraw the page, keep the newest answer in view and the cursor in the box.
+  render(); const t = $('#inline-thread'); if (t) t.scrollTop = t.scrollHeight; $('#inline-chat-form input')?.focus({ preventScroll: true });
 }
 
 // ---------- toast ----------
@@ -573,6 +664,12 @@ function toast(message, actions = []) {
 }
 
 // ---------- actions ----------
+const curTrend = () => { const { parts } = parseRoute(), team = getTeam(parts[0]); return parts[1] === 'p' ? { team, p: getPlayer(team, parts[2]), key: parts[4] } : { team, p: null, key: parts[2] } };
+function copyText(text, okMessage) {
+  const done = () => toast(okMessage);
+  const fallback = () => { const t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;opacity:0;left:-9999px'; document.body.append(t); t.select(); try { document.execCommand('copy'); done() } catch { toast('Couldn’t copy automatically. Select and copy the text manually.') } t.remove() };
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+}
 const curPlayer = () => { const { parts } = parseRoute(); return parts[1] === 'p' ? getPlayer(getTeam(parts[0]), parts[2]) : null };
 function addStepToPlan(p, step) {
   const created = !store.plans[p.id] && !p.plan;
@@ -589,7 +686,31 @@ const ACTIONS = {
   search: () => { ui.query = ''; ui.overlay = 'search'; renderOverlay() },
   chat: b => { const c = parseCtx(b.dataset.ctx || (curPlayer() ? `player:${curPlayer().teamId}:${curPlayer().id}` : `team:${(ui.team || TEAMS[0]).id}`)); ui.chat.ctx = c; ui.overlay = 'chat'; renderOverlay(); if (b.dataset.q) sendChat(b.dataset.q) },
   'chat-team': () => { ui.chat.ctx = { team: ui.chat.ctx.team, player: null }; renderOverlay() },
-  suggest: b => sendChat(b.dataset.value),
+  suggest: b => { if (b.dataset.inline) ui.chat.ctx = parseCtx(b.dataset.ctx); sendChat(b.dataset.value, !!b.dataset.inline) },
+  notifs: () => { ui.overlay = 'notifs'; renderOverlay() },
+  'notif-read': b => { if (!store.notifRead.includes(b.dataset.id)) { store.notifRead.push(b.dataset.id); save() } if (b.getAttribute('href') === location.hash) render() },
+  'notifs-read-all': () => { store.notifRead = [...new Set(store.notifRead.concat(notifItems(ui.team).map(n => n.id)))]; save(); render() },
+  'retry-save': () => { if (save()) { render(); toast('Saved.') } else { render(); toast('Still can’t save. Free up browser storage or allow site data, then try again.') } },
+  'add-all-steps': () => {
+    const p = curPlayer(), dismissed = store.dismissed[p.id] || [], todo = analysisFor(p).steps.filter(s => !stepInPlan(p, s) && !dismissed.includes(s.id)); if (!todo.length) return;
+    const created = !store.plans[p.id] && !p.plan, plan = ensurePlan(p);
+    const items = todo.map((step, i) => ({ id: 'i' + Date.now() + i, stepId: step.id, text: step.text, detail: step.detail, source: 'Agent analysis', added: nowStamp(), done: false, owner: step.owner || null, why: step.why || null, recheck: step.recheck || null, due: step.due || null }));
+    plan.items.push(...items); save(); render();
+    toast(`Added ${items.length} steps to ${planName(p, plan)}${created ? ' (new plan started)' : ''}.`, [['View plan', () => go(playerHref(p, '/plan', 'analysis'))], ['Undo', () => { plan.items = plan.items.filter(i => !items.includes(i)); if (created && !plan.items.length) delete store.plans[p.id]; save(); render(); toast('Steps removed from the plan.') }]]);
+  },
+  'copy-trend': () => {
+    const { team, p, key } = curTrend(), d = winDays(), s = p ? playerStat(p, key, d) : teamStat(team, key, d);
+    const tmp = document.createElement('div'); tmp.innerHTML = trendRead(team, p, key, s, d);
+    copyText(`SmartData: ${p ? p.name : teamLabel(team)} · ${M[key].name} (${winLabel()})\n${tmp.textContent.replace(' Open the Agent analysis →', '')}\nSource: ${M[key].source}. Generated ${fmtDate(TODAY)}; sample data.`, 'Summary copied. Paste it into an email or the staff chat.');
+  },
+  'export-trend': () => {
+    const { team, p, key } = curTrend(), d = winDays(), series = p ? seriesOf(p, key) : tSeries(team, key), start = Math.max(0, N_DAYS - d), m = M[key];
+    const rows = [['date', `${m.name} (${m.unit})`, p ? 'team average' : null].filter(Boolean)];
+    for (let i = start; i < N_DAYS; i++) if (series[i] != null) { const dt = dateAt(i), iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`; rows.push([iso, +series[i].toFixed(Math.max(m.dp, 2)), p ? (tSeries(team, key)[i] == null ? '' : +tSeries(team, key)[i].toFixed(Math.max(m.dp, 2))) : null].filter(x => x !== null)) }
+    const csv = rows.map(r => r.map(c => /[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c).join(',')).join('\n');
+    const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); link.download = `smartdata-${p ? p.id : team.id}-${key}.csv`; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    toast(`Downloaded ${rows.length - 1} days of ${lname(key)} as a CSV file.`);
+  },
   sso: () => { sessionStorage.setItem('smartdata-auth', 'sso'); go('#/teams') },
   logout: () => { sessionStorage.removeItem('smartdata-auth'); localStorage.removeItem('smartdata-auth'); ui.overlay = null; go('#/login'); render() },
   window: b => { store.window = b.dataset.value; save(); render() },
@@ -604,12 +725,7 @@ const ACTIONS = {
   'add-step': b => { const p = curPlayer(), step = analysisFor(p).steps.find(s => s.id === b.dataset.step); addStepToPlan(p, step) },
   'dismiss-step': b => { const p = curPlayer(); (store.dismissed[p.id] ||= []).push(b.dataset.step); save(); render(); toast('Recommendation dismissed.', [['Undo', () => { store.dismissed[p.id] = store.dismissed[p.id].filter(x => x !== b.dataset.step); save(); render() }]]) },
   'restore-step': b => { const p = curPlayer(); store.dismissed[p.id] = (store.dismissed[p.id] || []).filter(x => x !== b.dataset.step); save(); render() },
-  share: () => {
-    const text = analysisFor(curPlayer())?.shareText || '';
-    const done = () => toast('Summary copied. Paste it into an email or the staff chat.');
-    const fallback = () => { const t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;opacity:0;left:-9999px'; document.body.append(t); t.select(); try { document.execCommand('copy'); done() } catch { toast('Couldn’t copy automatically. Select and copy the summary manually.') } t.remove() };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
-  },
+  share: () => copyText(analysisFor(curPlayer())?.shareText || '', 'Summary copied. Paste it into an email or the staff chat.'),
   'feedback-yes': () => { const p = curPlayer(); store.feedback.push({ pid: p.id, helpful: true, at: nowStamp() }); save(); toast('Thanks, that helps the Agent learn what’s useful.') },
   'feedback-no': () => { ui.feedbackOpen = true; render(); $('#feedback-form textarea')?.focus() },
   'feedback-cancel': () => { ui.feedbackOpen = false; render() },
@@ -639,6 +755,7 @@ document.addEventListener('click', e => {
   }
   const b = e.target.closest('[data-action]'); if (!b) return;
   const fn = ACTIONS[b.dataset.action]; if (fn) fn(b, e);
+  if (ui.saveFailed && !$('.save-warn')) render();
 });
 document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target, v = n => f.elements[n]?.value.trim() || '';
@@ -652,6 +769,7 @@ document.addEventListener('submit', e => {
     const email = v('email'); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('#forgot-err').textContent = 'Enter a valid email address.'; return }
     ui.forgotSent = email; render();
   } else if (f.id === 'chat-form') { const t = v('message'); if (t) sendChat(t) }
+  else if (f.id === 'inline-chat-form') { const t = v('message'); if (t) { ui.chat.ctx = parseCtx(f.dataset.ctx); sendChat(t, true) } }
   else if (f.id === 'note-form') { const p = curPlayer(), t = v('note'); if (!t) return; (store.notes[p.id] ||= []).unshift({ author: 'Grace DiCicco · S&C coach (you)', date: nowStamp(), text: t, shared: !!f.elements.share?.checked }); ui.editingNote = false; save(); render(); toast('Note saved. Staff on this team can see it.') }
   else if (f.id === 'checkin-form') { const p = curPlayer(), t = v('text'); if (!t) return; (store.notes[p.id] ||= []).unshift({ author: 'You (athlete check-in)', date: nowStamp(), text: t }); save(); render(); toast(`Saved to ${p.first}’s notes.`, [['View', () => go(playerHref(p))]]) }
   else if (f.id === 'feedback-form') { const p = curPlayer(); store.feedback.push({ pid: p.id, helpful: false, text: v('text'), at: nowStamp() }); ui.feedbackOpen = false; save(); render(); toast('Feedback sent. The Agent will flag this analysis for review.') }
