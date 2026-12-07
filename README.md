@@ -25,3 +25,8 @@ Sign in with any valid email and a password of 6+ characters (or single sign-on)
 - `data.js`: sample data generator, metric definitions and flag logic
 - `app.js`: pages, routing, Agent analysis and chat, plans and notes
 - `styles.css`: styles
+
+### Suggested Changes
+
+- add a pathway to get from a flagged trend to the flag analysis page (an "Analyze this flag" button on a flagged trend page is good for this)
+-  *Low priority:* On the data sharing page subpage for athletes all athletes decide to share all data, would be beneficial (but not necessary) to have one or two athletes who share partially so we can see how analysis and display differ.
