@@ -223,15 +223,20 @@ const WINDOWS = { '7 days': 7, '28 days': 28, 'Season': N_DAYS };
 // HR, recovery) comes from the athlete's own device, so it is opt-in: she chooses whether staff see it.
 const WELLNESS_KEYS = ['recovery', 'sleep', 'hrv', 'rhr'];
 const NOT_SHARING_WELLNESS = new Set(['paige-holloway', 'nora-quinlan', 'gwen-whitfield', 'harper-vance', 'tamsin-holt']);
+// Athletes choose per data type. These two share part of their overnight data, and both are flagged,
+// so the Agent analysis shows what it can and cannot check.
+const PARTIAL_SHARING = { 'jordan-ellis': ['sleep', 'recovery'], 'sofia-marchetti': ['hrv', 'rhr', 'recovery'] };
 for (const t of TEAMS) for (const [i, p] of t.players.entries()) {
   const r = rng(p.id + ':sharing');
+  const hidden = NOT_SHARING_WELLNESS.has(p.id) ? [...WELLNESS_KEYS] : PARTIAL_SHARING[p.id] || [];
   p.sharing = {
-    wellness: !NOT_SHARING_WELLNESS.has(p.id),
+    hidden,                                             // wearable metrics she keeps private
+    wellness: !hidden.length ? 'all' : hidden.length === WELLNESS_KEYS.length ? 'none' : 'some',
     agreed: dateAt(Math.floor(r() * 5)),               // signed the team data agreement in preseason
     lastOpened: N_DAYS - 1 - Math.floor(r() * (i % 4 === 0 ? 9 : 3)), // last time she opened her athlete view
   };
 }
-const sharesKey = (p, key) => !WELLNESS_KEYS.includes(key) || p.sharing.wellness;
+const sharesKey = (p, key) => !p.sharing.hidden.includes(key);
 let syncedIds = new Set();
 function lastDataDay(p) { return p.stale && !syncedIds.has(p.id) ? dayIndex(p.stale) : N_DAYS - 1 }
 function seriesOf(p, key) {

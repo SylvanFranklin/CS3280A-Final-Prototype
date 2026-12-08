@@ -13,7 +13,9 @@
  */
 
 const UNIT_SHORT = { distance: 'mi', load: 'AU', hsr: 'yd', sprints: 'sprints', accel: 'accels/decels', peak: 'mph', minutes: 'min', z45: 'min', cmj: 'cm', recovery: '/100', readiness: '/100', sleep: 'hrs', hrv: 'ms', rhr: 'bpm' };
-const LIKELIHOOD_ORDER = { Likely: 0, Possible: 1, Unlikely: 2 };
+const CANT_CHECK = 'Can’t check';
+const LIKELIHOOD_ORDER = { Likely: 0, Possible: 1, [CANT_CHECK]: 1.5, Unlikely: 2 };
+const andList = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`;
 const RELATED = {
   balance: ['balance', 'imbalance', 'acwr', 'load', 'hsr'],
   recovery: ['hrv', 'rhr', 'recovery', 'sleep', 'load'],
@@ -84,6 +86,10 @@ function analysisFor(p) {
   const nextThu = nextWeekday(4), nextWed = nextWeekday(3);
   const causes = [];
   const cause = (title, likelihood, evidence, key) => causes.push({ title, likelihood, evidence, key });
+  // Data she keeps private: the Agent says what it could not check instead of guessing.
+  const hid = k => !sharesKey(p, k);
+  const notShared = WELLNESS_KEYS.filter(hid);
+  const cant = (title, keys, extra = '') => cause(title, CANT_CHECK, `${first} doesn’t share her ${andList(keys.map(lname))}, so the Agent can’t check this.${extra ? ' ' + extra : ''}`, keys[0]);
   let summary, detail, matters, watch, steps, riskText, ask, owners, match;
   const nextMatch = [5, 0].map(nextWeekday).sort((x, y) => x - y)[0];
 
@@ -114,7 +120,9 @@ function analysisFor(p) {
     if (acwrNow != null && acwrNow >= 1.3) cause('A jump in training load this week', 'Possible', `This week’s load is ${acwrNow.toFixed(2)}× her 4-week average (safe range 0.8–1.3×). Extra load makes an imbalance worse${acwrAtFlag != null && acwrAtFlag < 1.3 ? `, but the shift started before the load went up (on ${shortDate(f.since)} her ratio was ${acwrAtFlag.toFixed(2)}×), so it isn’t the root cause` : ''}.`, 'acwr');
     else if (acwrNow != null) cause('A jump in training load', 'Unlikely', `Her workload ratio is ${acwrNow.toFixed(2)}×, inside the 0.8–1.3× safe range.`, 'acwr');
     const hrv = S('hrv'), sl = S('sleep');
-    if (hrv.tone !== 'bad' && hrv.tone !== 'watch' && sl.tone !== 'bad' && sl.tone !== 'watch') cause('General fatigue', 'Unlikely', `Her HRV (${valText('hrv', hrv.current)}) and sleep (${valText('sleep', sl.current)} a night) are both within her normal.`, 'hrv');
+    const fk = ['hrv', 'sleep'].filter(hid);
+    if (fk.length) cant('General fatigue', fk, fk.length === 2 ? '' : hid('hrv') ? `Her sleep is ${words(sl)}.` : `Her HRV is ${words(hrv)}.`);
+    else if (hrv.tone !== 'bad' && hrv.tone !== 'watch' && sl.tone !== 'bad' && sl.tone !== 'watch') cause('General fatigue', 'Unlikely', `Her HRV (${valText('hrv', hrv.current)}) and sleep (${valText('sleep', sl.current)} a night) are both within her normal.`, 'hrv');
     else cause('General fatigue', 'Possible', `Her HRV is ${words(hrv)} and her sleep is ${words(sl)}, so tiredness may be adding to it.`, hrv.tone !== 'neutral' ? 'hrv' : 'sleep');
 
     ask = [`Any pain or tightness in her ${other} ${injury && /hamstring/.test(injury) ? 'hamstring' : 'leg'} when she sprints or cuts? Ask for a 0–10 rating.`, `Does her ${side} hip, knee or hamstring feel sore or tired after practice?`, `Is she favoring her ${other} side on purpose, or didn’t she notice?`];
@@ -137,15 +145,17 @@ function analysisFor(p) {
     const rhrUp = Math.round((rhr.current || 0) - (rhr.normal || 0));
     const note = relevantNote(/midterm|exam|stress|sick|ill|family|travel/i);
     const illness = isOut && /ill|flu|sick|virus/i.test(p.statusReason || '');
-    const lead = k0 === 'hrv' ? `Her HRV is ${pct('hrv')}% below her normal` : `Her ${lname(k0)} is ${pct(k0)}% ${f.diff > 0 ? 'above' : 'below'} her normal, her HRV is ${hrv.dir === 'flat' ? 'steady' : `${hrv.dir} ${pct('hrv')}%`}`;
+    const lead = k0 === 'hrv' ? `Her HRV is ${pct('hrv')}% below her normal` : `Her ${lname(k0)} is ${pct(k0)}% ${f.diff > 0 ? 'above' : 'below'} her normal${hrv.missing ? '' : `, her HRV is ${hrv.dir === 'flat' ? 'steady' : `${hrv.dir} ${pct('hrv')}%`}`}`;
+    const main = hrv.missing ? f : hrv, mainName = hrv.missing ? lname(k0) : 'HRV';
     summary = `${first}’s body isn’t recovering fully between sessions.`;
     detail = `${lead}${rhr.dir === 'up' ? ` and her resting heart rate is up ${rhrUp} bpm` : ''}${load.missing ? '' : `, while her training load is ${load.dir === 'flat' ? 'about the same' : words(load)}`}. ${illness ? `She’s currently out with ${injury}, which fits this pattern.` : 'That pattern usually points to stress, illness or poor sleep more than training.'}${note && !illness ? ` A staff note says: “${note[2]}”` : ''}`;
 
     if (illness) cause('Illness', 'Likely', `She’s been out with ${injury} since ${shortDate(p.statusSince)}${rhr.dir === 'up' ? `, and her resting heart rate is up ${rhrUp} bpm (${valText('rhr', rhr.current)} vs. ${valText('rhr', rhr.normal)} normal)` : ''}.`, rhr.dir === 'up' ? 'rhr' : k0);
-    else if (note) cause('Stress outside soccer', 'Likely', `${quoteNote(note)} ${rhr.dir === 'up' ? `Her resting heart rate is up ${rhrUp} bpm` : `Her HRV is down ${pct('hrv')}%`}${load.dir === 'flat' ? ' while training is steady' : ''}.`, rhr.dir === 'up' ? 'rhr' : 'hrv');
+    else if (note) cause('Stress outside soccer', 'Likely', `${quoteNote(note)} ${rhr.dir === 'up' ? `Her resting heart rate is up ${rhrUp} bpm` : `Her ${mainName} is ${words(main)}`}${load.dir === 'flat' ? ' while training is steady' : ''}.`, rhr.dir === 'up' ? 'rhr' : main.key);
     else if (rhr.dir === 'up') cause('Illness or life stress', 'Possible', `Her resting heart rate is up ${rhrUp} bpm (${valText('rhr', rhr.current)} vs. ${valText('rhr', rhr.normal)} normal), a common early sign of both.`, 'rhr');
-    else cause('Illness or life stress', 'Possible', `Her HRV is ${words(hrv)}; nothing in her training explains it.`, 'hrv');
-    if (sl.tone === 'bad') cause('Not enough sleep', 'Likely', `She’s averaging ${valText('sleep', sl.current)} a night vs. ${valText('sleep', sl.normal)} normally (${words(sl)}).`, 'sleep');
+    else cause('Illness or life stress', 'Possible', `Her ${mainName} is ${words(main)}; nothing in her training explains it.`, main.key);
+    if (hid('sleep')) cant('Not enough sleep', ['sleep']);
+    else if (sl.tone === 'bad') cause('Not enough sleep', 'Likely', `She’s averaging ${valText('sleep', sl.current)} a night vs. ${valText('sleep', sl.normal)} normally (${words(sl)}).`, 'sleep');
     else if (sl.tone === 'watch' || sl.dir === 'down') cause('Not enough sleep', 'Possible', `Her sleep is a little short: ${valText('sleep', sl.current)} vs. ${valText('sleep', sl.normal)} normally.`, 'sleep');
     else cause('Not enough sleep', 'Unlikely', `Her sleep is steady at ${valText('sleep', sl.current)} a night (normal ${valText('sleep', sl.normal)}).`, 'sleep');
     if (load.missing) cause('Too much training', 'Unlikely', `She hasn’t trained since ${shortDate(p.statusSince)}, so training load isn’t the cause.`, 'load');
@@ -154,18 +164,20 @@ function analysisFor(p) {
 
     ask = ['How is she sleeping, and how stressed does she feel (classes, exams, life)?', 'Any cold or flu symptoms: sore throat, fever, unusual tiredness?', 'How hard did yesterday’s session feel on a 0–10 effort scale?'];
     owners = isOut ? ['Athletic trainer', 'Athletic trainer', 'S&C coach'] : ['Head coach', 'Athletic trainer', 'Athletic trainer'];
-    match = isOut ? null : { status: 'Decide Friday morning', tone: 'amber', text: `Play if her HRV is back above about ${Math.round(hrv.normal * 0.85)} ms and she says she feels OK. Otherwise use her off the bench.` };
+    match = isOut ? null : { status: 'Decide Friday morning', tone: 'amber', text: `Play if ${hrv.missing ? 'her readiness is above 65' : `her HRV is back above about ${Math.round(hrv.normal * 0.85)} ms`} and she says she feels OK. Otherwise use her off the bench.` };
     riskText = isOut ? 'Relapse if she returns before her body has recovered' : 'Getting sick or picking up a soft-tissue strain if training stays hard';
-    matters = `HRV that stays low${rhr.dir === 'up' ? ' alongside a rising resting heart rate' : ''} means her body is under more stress than it can absorb. Training hard through that tends to bring on illness or soft-tissue injuries, and performance drops.${isOut ? ' Coming back too fast after illness is a common cause of relapse.' : ''}`;
-    watch = [`HRV stays below ${Math.round(hrv.normal * 0.8)} ms for 3 more days`, `Resting heart rate goes above ${Math.round(rhr.normal + 8)} bpm`, 'Fever, sore throat or unusual tiredness → refer to the team physician'];
+    matters = `${hrv.missing ? 'Recovery' : 'HRV'} that stays low${rhr.dir === 'up' ? ' alongside a rising resting heart rate' : ''} means her body is under more stress than it can absorb. Training hard through that tends to bring on illness or soft-tissue injuries, and performance drops.${isOut ? ' Coming back too fast after illness is a common cause of relapse.' : ''}`;
+    watch = [hrv.missing ? 'Readiness stays under 65 for 3 more days' : `HRV stays below ${Math.round(hrv.normal * 0.8)} ms for 3 more days`, rhr.missing ? null : `Resting heart rate goes above ${Math.round(rhr.normal + 8)} bpm`, 'Fever, sore throat or unusual tiredness → refer to the team physician'].filter(Boolean);
     steps = isOut ? [
-      ['Hold return to training until resting HR is back in her normal range', `Her normal is about ${fmt('rhr', rhr.normal)} bpm. Check each morning`, `Her resting heart rate is still ${valText('rhr', rhr.current)}; returning while it’s high raises the chance of relapse.`, 'Check every morning'],
+      rhr.missing ? ['Hold return to training until her readiness is back in her normal range', `Her normal is about ${fmt('readiness', S('readiness').normal)} / 100. Check each morning`, 'She doesn’t share her resting heart rate, so her morning check-in is the best signal. Returning too early raises the chance of relapse.', 'Check every morning']
+        : ['Hold return to training until resting HR is back in her normal range', `Her normal is about ${fmt('rhr', rhr.normal)} bpm. Check each morning`, `Her resting heart rate is still ${valText('rhr', rhr.current)}; returning while it’s high raises the chance of relapse.`, 'Check every morning'],
       ['Check in on symptoms, sleep and appetite', 'Quick message or call · log it as a note', 'The wearable can’t tell you how she feels. Symptoms decide when she’s ready.', `Check in ${dayLabel(plusDays(1))}`],
       ['Plan a 3-day graded return once cleared', 'Day 1 easy 20 min · Day 2 normal training without sprints · Day 3 full', 'A gradual return keeps her workload ratio from spiking after time off.', 'Once the physician clears her'],
     ] : [
       ['Reduce Thursday’s session volume by 20%', 'Keep intensity the same, cut reps and minutes · revisit after 3 days', `Gives her body room to recover without losing fitness. ${load.dir === 'flat' ? 'Her load hasn’t changed, so the extra stress is coming from elsewhere and rest is the quickest lever.' : `Her load is ${words(load)}, so easing it helps directly.`}`, `Re-check ${dayLabel(nextThu)}`],
       [`Check in with ${first} about sleep, stress and illness`, '5-minute conversation before Wednesday’s session · log it as a note', `${note ? `A staff note mentions “${note[2]}” ` : ''}The data points to something outside training, and only she can tell you what it is.`, 'Before Wednesday’s session'],
-      ['Re-check HRV and resting HR in 3 days', 'If HRV is still 20%+ below normal, refer her to the team physician', 'HRV usually bounces back within a few days once the stress eases. If it doesn’t, something else is going on.', `Re-check ${dayLabel(plusDays(3))}`],
+      hrv.missing ? ['Re-check her readiness in 3 days', 'If it is still well below her normal, refer her to the team physician', 'She doesn’t share her HRV, so her morning check-in is the best signal. It usually bounces back within a few days once the stress eases.', `Re-check ${dayLabel(plusDays(3))}`]
+        : [rhr.missing ? 'Re-check HRV in 3 days' : 'Re-check HRV and resting HR in 3 days', 'If HRV is still 20%+ below normal, refer her to the team physician', 'HRV usually bounces back within a few days once the stress eases. If it doesn’t, something else is going on.', `Re-check ${dayLabel(plusDays(3))}`],
     ];
   }
 
@@ -180,7 +192,8 @@ function analysisFor(p) {
     if (note) cause('Schedule or stress outside soccer', 'Likely', quoteNote(note), 'sleep');
     else cause('Schedule or stress outside soccer', 'Possible', `Nothing in her training explains the drop. Worth asking about classes, travel or screens before bed.`, 'sleep');
     if (p.status === 'Modified' && statusIdx != null && Math.abs(statusIdx - flagIdx) <= 10) cause(`Discomfort from her ${injury}`, 'Possible', `She’s been modified since ${shortDate(p.statusSince)}, around when her sleep dropped. Pain can make it hard to sleep.`, 'sleep');
-    if (rhr.dir === 'up' && rhr.tone !== 'neutral') cause('Getting sick', 'Possible', `Her resting heart rate is up (${valText('rhr', rhr.current)} vs. ${valText('rhr', rhr.normal)} normal).`, 'rhr');
+    if (hid('rhr')) cant('Getting sick', ['rhr']);
+    else if (rhr.dir === 'up' && rhr.tone !== 'neutral') cause('Getting sick', 'Possible', `Her resting heart rate is up (${valText('rhr', rhr.current)} vs. ${valText('rhr', rhr.normal)} normal).`, 'rhr');
     else cause('Getting sick', 'Unlikely', `Her resting heart rate is steady at ${valText('rhr', rhr.current)}, so illness is less likely.`, 'rhr');
     if (!load.missing && (load.pct > 10 || (acwrNow != null && acwrNow > 1.3))) cause('Training load', 'Possible', `Her load is ${words(load)}; hard sessions can disrupt sleep.`, 'load');
     else if (!load.missing) cause('Training load', 'Unlikely', `Her training load is ${load.dir === 'flat' ? 'steady' : words(load)} (${valText('load', load.current)} vs. ${valText('load', load.normal)} per session).`, 'load');
@@ -212,6 +225,7 @@ function analysisFor(p) {
 
     if (p.status === 'Modified' && statusIdx != null && statusIdx <= flagIdx) cause('Less heavy lifting while modified', 'Likely', `She’s been modified for ${injury} since ${shortDate(p.statusSince)}${restriction ? ` (${restriction})` : ''}.${dropBefore > 5 ? ` Her jump was already down ${dropBefore.toFixed(0)}% before that, so it isn’t the only cause.` : ''}`, 'cmj');
     if (rd.dir === 'down' || hrv.dir === 'down') cause('Neuromuscular fatigue', ['bad', 'watch'].includes(rd.tone) || ['bad', 'watch'].includes(hrv.tone) ? 'Likely' : 'Possible', `${rd.dir === 'down' ? `Morning readiness is down (${valText('readiness', rd.current)} vs. ${valText('readiness', rd.normal)})` : `Readiness is steady (${valText('readiness', rd.current)})`}${hrv.dir === 'down' ? ` and HRV is ${words(hrv)}` : ''}.`, rd.dir === 'down' ? 'readiness' : 'hrv');
+    else if (hid('hrv')) cause('Neuromuscular fatigue', 'Unlikely', `Her readiness (${valText('readiness', rd.current)}) is within her normal. She doesn’t share her HRV, so this rests on her morning check-in alone.`, 'readiness');
     else cause('Neuromuscular fatigue', 'Unlikely', `Her readiness (${valText('readiness', rd.current)}) and HRV (${valText('hrv', hrv.current)}) are within her normal.`, 'readiness');
     if (allLow) cause('A bad testing day', 'Unlikely', `Her last 3 tests were all low (${last3.map(v => fmt('cmj', v)).join(', ')} cm), so this is a real trend, not one off day.`, 'cmj');
     else cause('A bad testing day', 'Possible', `Only her most recent test${last3.length ? ` (${valText('cmj', last3.at(-1))})` : ''} is clearly low; one bad day is possible.`, 'cmj');
@@ -251,7 +265,8 @@ function analysisFor(p) {
       else cause('More match minutes', 'Unlikely', `Her match minutes are ${mins.dir === 'flat' ? 'steady' : words(mins)} (${valText('minutes', mins.current)} vs. ${valText('minutes', mins.normal)}).`, 'minutes');
     }
     const tired = x => (x.tone === 'bad' || x.tone === 'watch') && x.dir === 'down';
-    if (!tired(hrv) && !tired(rd)) cause('Fatigue building up', 'Unlikely', `Her HRV (${valText('hrv', hrv.current)}) and readiness (${valText('readiness', rd.current)}) are within her normal, so her body is coping so far.`, 'hrv');
+    if (hid('hrv')) { if (tired(rd)) cause('Fatigue building up', 'Possible', `Her readiness is ${words(rd)}. She doesn’t share her HRV, so her morning check-in is the only sign.`, 'readiness'); else cant('Fatigue building up', ['hrv'], `Her readiness (${valText('readiness', rd.current)}) is within her normal.`) }
+    else if (!tired(hrv) && !tired(rd)) cause('Fatigue building up', 'Unlikely', `Her HRV (${valText('hrv', hrv.current)}) and readiness (${valText('readiness', rd.current)}) are within her normal, so her body is coping so far.`, 'hrv');
     else cause('Fatigue building up', 'Possible', `Her HRV is ${words(hrv)} and her readiness is ${words(rd)}.`, tired(hrv) ? 'hrv' : 'readiness');
 
     ask = ['How hard are sessions feeling this week on a 0–10 effort scale?', 'Any tightness in her hamstrings, groin or calves?', 'Is she doing extra running or training on her own?'];
@@ -302,6 +317,8 @@ function analysisFor(p) {
   else if (expected && have / expected < 0.6) { confidence = 'Low'; confidenceWhy = `Only ${have} of ${expected} expected readings came in this week.` }
   else if (sources.length >= 2) { confidence = 'High'; confidenceWhy = `${sources.length} independent sources agree: ${sources.join(', ')}.` }
   else { confidence = 'Medium'; confidenceWhy = `Based on one data source (${sources[0] || shortSource(k0)}); nothing else contradicts it.` }
+  const unchecked = causes.filter(c => c.likelihood === CANT_CHECK).length;
+  if (unchecked) { if (confidence === 'High') confidence = 'Medium'; confidenceWhy += ` ${unchecked === 1 ? 'One possible cause' : `${unchecked} possible causes`} couldn’t be checked because ${first} doesn’t share that data.` }
   const glance = { started: f.since || null, daysAgo: f.since ? N_DAYS - 1 - dayIndex(f.since) : null, trend, trendText, confidence, confidenceWhy };
 
   // ---------- timeline (last 6 weeks of the primary metric) ----------
@@ -329,11 +346,11 @@ function analysisFor(p) {
 
   // ---------- data used ----------
   const lastN = (k, n) => seriesOf(p, k).slice(N_DAYS - n).filter(v => v != null).length;
-  const sessions = lastN('load', FLAG_WINDOW), nights = lastN('sleep', FLAG_WINDOW), tests = lastN('cmj', 28);
+  const sessions = lastN('load', FLAG_WINDOW), nights = Math.max(...WELLNESS_KEYS.map(k => lastN(k, FLAG_WINDOW))), tests = lastN('cmj', 28);
   const parts = [];
   if (sessions) parts.push(`${sessions} training session${sessions === 1 ? '' : 's'} (GPS, insoles and heart rate)`);
   if (nights) parts.push(`${nights} night${nights === 1 ? '' : 's'} of wearable data`);
-  const dataUsed = `${parts.length ? parts.join(' and ') + ` from the last ${FLAG_WINDOW} days` : 'No recent session data'}${tests ? `, plus ${tests} force-plate test${tests === 1 ? '' : 's'} from the last 4 weeks` : ''}.`;
+  const dataUsed = `${parts.length ? parts.join(' and ') + ` from the last ${FLAG_WINDOW} days` : 'No recent session data'}${tests ? `, plus ${tests} force-plate test${tests === 1 ? '' : 's'} from the last 4 weeks` : ''}.${notShared.length ? ` Not shared by ${first}: ${andList(notShared.map(lname))}.` : ''}`;
 
   const stepObjs = steps.map(([text, detail, why, recheck], i) => ({ id: `${family}-${i}`, text, detail, why, recheck, owner: owners?.[i] || 'S&C coach', due: dueFromRecheck(recheck) }));
   if (isOut) match = { status: 'Not available', tone: 'red', text: p.statusReason };
@@ -346,6 +363,7 @@ function analysisFor(p) {
     `Risk: ${risk.text}`,
     `Summary: ${summary}`,
     top ? `Most likely cause: ${top.title}. ${top.evidence}` : '',
+    notShared.length ? `Not shared by ${first} (not used): ${andList(notShared.map(lname))}` : '',
     'Recommended next steps:',
     `Next match (${dayLabel(nextMatch)}): ${match.status}. ${match.text}`,
     ...stepObjs.map((s, i) => `${i + 1}. [${s.owner}] ${s.text} (${s.detail})`),
@@ -357,6 +375,6 @@ function analysisFor(p) {
   return {
     flag: f, also: fl.slice(1), family, headline, summary, detail, risk, glance,
     timeline: { key: k0, days: TIMELINE_DAYS, events }, causes, matters, watch,
-    related: RELATED[family], steps: stepObjs, dataUsed, shareText, ask, match,
+    related: RELATED[family], steps: stepObjs, dataUsed, shareText, ask, match, notShared,
   };
 }

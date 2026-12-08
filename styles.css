@@ -265,3 +265,11 @@ a.team-pill:hover{background:#dbe6ff}
 .chat-inline .user-msg{margin-left:auto;width:fit-content;max-width:75%}
 .back{display:inline-block;margin-bottom:16px}
 .trend-section>h2+.grid4{margin-top:14px}
+.share-icon.some{background:#fff4de;color:#8a5300}
+.share-keys{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.share-keys li{display:flex;gap:8px;align-items:center;font-size:13px}
+.share-keys li>span:first-child{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:#e6f7ed;color:#11774a;flex:none}
+.share-keys li.off>span:first-child{background:#f0f2f6;color:#555e70}
+.share-keys li .muted{margin-left:auto}
+.why-card.cant{background:#fafbfc;border-style:dashed}
+.not-shared{margin-top:14px;padding-top:12px;border-top:1px solid #e2d9fb}
