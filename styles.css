@@ -286,3 +286,21 @@ h1,h2,.brand,.login h1{font-family:Georgia,"Times New Roman",serif;letter-spacin
 .btn.agent,.step-num,.events .num{background:#ffd100;color:#154734}
 .chip{border:1px solid transparent}
 .take{border-top:4px solid #ffd100}
+/* Accessibility: remaining text colors raised to WCAG AA 4.5:1 (found by a rendered contrast audit) */
+.upper{color:#5f6878}
+.chart-labels{color:#646c7d}.axis{fill:#646c7d}
+.avatar.flagged{color:#b42828}
+.danger{color:#c42b2b}
+.badge{background:#c42b2b}
+.search-trigger{color:#5f6878}.metric strong small,.compare th{color:#5f6878}.plan-preview li.done,.plan-item.done .plan-text{color:#646c7d}
+.arrow{color:#646c7d}.spark .axis{fill:#646c7d}
+.link.danger,.error,.week-icon.review{color:#c42b2b}.bell .badge{background:#c42b2b}
+/* Phone widths: nothing wider than the screen */
+@media(max-width:600px){
+  .search-trigger kbd{display:none}
+  .chip{white-space:normal}
+  .an-layout,.an-row{grid-template-columns:minmax(0,1fr)}
+  .an-side,.plan-col-card,.restrict,.an-main{min-width:0;max-width:100%}
+}
+@media(max-width:950px){#pl-panel .trends-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){#pl-panel .trends-grid{grid-template-columns:minmax(0,1fr)}}
