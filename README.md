@@ -34,6 +34,8 @@ Qwen4 (`Qwen4-35B-A3B-oQ4e-mtp`) runs in [oMLX](https://github.com/jundot/omlx) 
 
 `serve/setup.sh` installs the launchd job and the two `tailscale serve` routes. Run it once; they stay after a restart. The website and the iOS app both call `POST /v1/chat/completions` with streaming and `enable_thinking: false`. Each request has a system prompt and a snapshot from `contextFor()` in `web/llm.js`: flags, the Agent analysis, every metric against her normal and the team average, plan and notes. Data an athlete does not share is left out.
 
+oMLX's memory guard is set to `aggressive` in `~/.omlx/settings.json`. With Xcode and the Simulator open, the `balanced` tier rejected prompts. The first request after oMLX starts loads the model and takes about 25 seconds.
+
 To use another server or model in the browser, run `localStorage.setItem('smartdata-llm', JSON.stringify({ base: 'https://host/v1', model: 'name' }))`. Use `{ off: true }` to show the rule-based answers only.
 
 ## iOS app
