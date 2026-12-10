@@ -28,7 +28,9 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: edu.uvm.smartdata.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.sylvanfranklin.smartdata
+        DEVELOPMENT_TEAM: L3LS95Y83M
+        CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: SmartData
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
