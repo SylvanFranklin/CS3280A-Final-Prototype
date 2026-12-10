@@ -286,3 +286,9 @@ h1,h2,.brand,.login h1{font-family:Georgia,"Times New Roman",serif;letter-spacin
 .btn.agent,.step-num,.events .num{background:#ffd100;color:#154734}
 .chip{border:1px solid transparent}
 .take{border-top:4px solid #ffd100}
+
+/* ---------- live model (Qwen4) ---------- */
+.chat-msg p+p{margin-top:8px}
+.agent-src{font-size:11px;color:#8b94a5;margin-top:10px!important}
+.typing{animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.4}}

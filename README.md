@@ -4,7 +4,9 @@ A responsive, dependency-free web implementation of the [SmartData Figma prototy
 
 ## Run locally
 
-Open `index.html` in a modern browser, or serve the folder with `python3 -m http.server 8000` and visit <http://localhost:8000>. No installation or build step is required.
+Open `web/index.html` in a modern browser, or serve the folder with `python3 -m http.server 8090 --directory web` and visit <http://localhost:8090>. No installation or build step is required.
+
+On the tailnet, the site and the model are at <https://mbp.tailb2728e.ts.net/> (see [Live Agent](#live-agent-qwen4)). The native iOS app is in `ios/` (see [iOS app](#ios-app)).
 
 ## Prototype scope
 
@@ -18,11 +20,38 @@ Sign in with any valid email and a password of 6+ characters (or single sign-on)
 - **Notifications.** The bell lists data syncs, re-checks that are due and staff messages. Flags stay on the dashboard and Flags page.
 - **Navigation.** The dashboard has an "All teams" back link, the team pill switches teams, and the menu button is labeled.
 - **Plans and notes** are per athlete, with confirmation and undo, a plan page, session logging, and custom steps. Plans, notes, reviews and new teams save in the browser (Menu → Reset demo data clears them).
-- **Agent chat** keeps the player or team context it was opened from. It answers from the sample data with simple rules; it does not call an AI service.
+- **Agent chat** keeps the player or team context it was opened from. Qwen4 answers from a text snapshot of that athlete or team (`web/llm.js`). If the model is not reachable, simple rules answer from the sample data, and the answer says so.
 - **URL routing.** Every page has its own address (`#/varsity/p/amelia-hall/analysis`), so browser back, refresh and bookmarks work.
+
+## Live Agent (Qwen4)
+
+Qwen4 (`Qwen4-35B-A3B-oQ4e-mtp`) runs in [oMLX](https://github.com/jundot/omlx) on the Mac "mbp". `tailscale serve` shares it on the tailnet only:
+
+| URL | Goes to |
+| --- | --- |
+| `https://mbp.tailb2728e.ts.net/` | The website (`python3 -m http.server` on 127.0.0.1:8090, launchd) |
+| `https://mbp.tailb2728e.ts.net/v1` | oMLX, OpenAI-compatible (127.0.0.1:8000) |
+
+`serve/setup.sh` installs the launchd job and the two `tailscale serve` routes. Run it once; they stay after a restart. The website and the iOS app both call `POST /v1/chat/completions` with streaming and `enable_thinking: false`. Each request has a system prompt and a snapshot from `contextFor()` in `web/llm.js`: flags, the Agent analysis, every metric against her normal and the team average, plan and notes. Data an athlete does not share is left out.
+
+To use another server or model in the browser, run `localStorage.setItem('smartdata-llm', JSON.stringify({ base: 'https://host/v1', model: 'name' }))`. Use `{ off: true }` to show the rule-based answers only.
+
+## iOS app
+
+`ios/` is a native SwiftUI version of the prototype (iOS 18+). It runs the same `data.js`, `agent.js` and `llm.js` in JavaScriptCore, so the numbers, flags and Agent analysis match the website. The screens are native SwiftUI with Swift Charts. The Agent chat streams from the same Qwen4 endpoint; set the server in the app's Settings.
+
+```sh
+cd ios && xcodegen && open SmartData.xcodeproj
+```
+
+The phone must be on the tailnet (Tailscale app) to reach the model.
 
 ## Files
 
-- `data.js`: sample data generator, metric definitions and flag logic
-- `app.js`: pages, routing, Agent analysis and chat, plans and notes
-- `styles.css`: styles
+- `web/data.js`: sample data generator, metric definitions and flag logic
+- `web/agent.js`: Agent analysis engine
+- `web/llm.js`: Qwen4 client, system prompt and context snapshot
+- `web/app.js`: pages, routing, Agent analysis and chat, plans and notes
+- `web/styles.css`: styles
+- `serve/`: launchd job and `tailscale serve` setup
+- `ios/`: SwiftUI app

@@ -486,9 +486,9 @@ function analysisPage(team, p) {
   const thread = ui.chat.threads[`p:${p.id}`] || [];
   const sugg = ['Why is she flagged?', 'What should I change this week?', 'How is her plan going?', 'Compare her to the team'];
   const chatCard = `<section class="card pad chat-inline" id="agent-chat"><div class="row"><span class="agent-star" aria-hidden="true">✦</span><div><h2>Chat with the Agent</h2><p class="muted small">Ask about ${first}’s flag, her numbers, or what to change next. It already knows you are looking at ${first}.</p></div></div>
-    <div class="chat-thread" id="inline-thread" aria-live="polite"><div class="chat-msg agent-msg">I flagged ${first} for this: ${esc(h.title.charAt(0).toLowerCase() + h.title.slice(1))}. Ask me about any number on this page, her plan, or how she compares with the team.</div>${thread.map(m => m.role === 'user' ? `<div class="chat-msg user-msg">${esc(m.text)}</div>` : `<div class="chat-msg agent-msg">${m.html}</div>`).join('')}</div>
+    <div class="chat-thread" id="inline-thread" aria-live="polite"><div class="chat-msg agent-msg">I flagged ${first} for this: ${esc(h.title.charAt(0).toLowerCase() + h.title.slice(1))}. Ask me about any number on this page, her plan, or how she compares with the team.</div>${thread.map(m => m.role === 'user' ? `<div class="chat-msg user-msg">${esc(m.text)}</div>` : `<div class="chat-msg agent-msg"${m.id ? ` id="${m.id}"` : ''}>${m.html}</div>`).join('')}</div>
     <div class="chat-actions"><span class="small muted">Try asking:</span>${sugg.map(s => btn(esc(s), 'suggest', 'chip-btn', `data-value="${esc(s)}" data-ctx="${ctxStr}" data-inline="1"`)).join('')}</div>
-    <form class="row" id="inline-chat-form" data-ctx="${ctxStr}" style="margin-top:14px"><input class="input grow" name="message" placeholder="Ask the Agent about ${first}…" aria-label="Message the Agent about ${first}" autocomplete="off"><button class="btn agent" aria-label="Send">↑</button></form><p class="tiny muted" style="margin-top:8px">Demo agent: answers are built from the sample data with simple rules, not a live AI model.</p></section>`;
+    <form class="row" id="inline-chat-form" data-ctx="${ctxStr}" style="margin-top:14px"><input class="input grow" name="message" placeholder="Ask the Agent about ${first}…" aria-label="Message the Agent about ${first}" autocomplete="off"><button class="btn agent" aria-label="Send">↑</button></form><p class="tiny muted" style="margin-top:8px">Answers come from Qwen4 on a private server and use only this sample data. If the server is not reachable, simple rules answer.</p></section>`;
   // --- Plan column: recommended steps, what already limits her, and the next check-in ---
   const open = an.steps.filter(s => !stepInPlan(p, s) && !dismissed.includes(s.id));
   const stepsCard = `<section class="card pad plan-col-card"><h2>Plan for ${first}</h2><p class="muted small" style="margin-top:6px">${an.steps.length} steps recommended by the Agent. Adding a step puts it in <strong>${esc(planName(p))}</strong>${plan ? '' : ' (we’ll start the plan for you)'}. You can edit or remove it there.</p>${an.steps.map((s, i) => { const added = stepInPlan(p, s), dis = dismissed.includes(s.id); return dis ? `<div class="step dismissed"><span class="muted small">Dismissed: ${esc(s.text)}</span>${btn('Restore', 'restore-step', 'link small', `data-step="${s.id}"`)}</div>` : `<div class="step"><span class="step-num" aria-hidden="true">${i + 1}</span><div class="step-body"><strong>${esc(s.text)}</strong><p class="muted small" style="margin-top:4px">${esc(s.detail)}</p>${s.why ? `<details class="step-why small"><summary>Why this helps</summary><p>${esc(s.why)}</p></details>` : ''}<div class="row wrap plan-meta">${s.owner ? chip(`Owner: ${ownerLabel(s.owner)}`) : ''}${s.recheck ? chip(`↻ ${s.recheck}`, 'purple') : ''}</div><div class="step-actions">${added ? `${chip('Added ✓', 'green')} ${a(playerHref(p, '/plan', 'analysis'), 'View plan', 'link small')}` : `${btn(`Add to ${esc(pTitle.toLowerCase())}`, 'add-step', 'btn small', `data-step="${s.id}" aria-label="Add to ${esc(pTitle.toLowerCase())}: ${esc(s.text)}"`)}${btn('Dismiss', 'dismiss-step', 'link small muted', `data-step="${s.id}" aria-label="Dismiss: ${esc(s.text)}"`)}`}</div></div></div>` }).join('')}
@@ -581,8 +581,8 @@ function renderOverlay() {
     const p = ctx.player, label = p ? p.name : teamLabel(ctx.team);
     const sugg = p ? (flags(p).length ? ['Why is she flagged?', 'What should I change this week?', 'How is her plan going?', 'Compare her to the team'] : ['How is she trending?', 'Is she ready to play?', 'How is her sleep?']) : ['Who should I check in with today?', 'Summarize team workload', 'How is team recovery?', 'Whose devices haven’t synced?'];
     const intro = p ? (flags(p).length ? `I’m looking at ${p.name}. She has ${flags(p).length} metric${flags(p).length > 1 ? 's' : ''} outside her normal range, led by: ${flagShort(p, flags(p)[0])}.` : `I’m looking at ${p.name}. Everything is within her normal range right now.`) : `I’m looking at ${teamLabel(ctx.team)}. ${ctx.team.players.filter(x => flags(x).length).length} players are flagged this week.`;
-    root.innerHTML = panel('SmartData Agent', `<div class="context-bar"><span class="small">Context: <strong>${esc(label)}</strong></span>${p ? btn('Switch to whole team', 'chat-team', 'link small') : ''}</div><div class="chat-msg agent-msg">${esc(intro)}</div>${thread.map(m => m.role === 'user' ? `<div class="chat-msg user-msg">${esc(m.text)}</div>` : `<div class="chat-msg agent-msg">${m.html}</div>`).join('')}<p class="upper" style="margin:20px 0 10px">Try asking</p><div class="chat-actions">${sugg.map(s => btn(esc(s), 'suggest', 'chip-btn', `data-value="${esc(s)}"`)).join('')}</div>`,
-      `<form class="panel-foot" id="chat-form"><div class="row"><input class="input grow" name="message" placeholder="${p ? `Ask about ${esc(p.first)}…` : 'Ask about your team…'}" aria-label="Message the Agent" autocomplete="off"><button class="btn agent" aria-label="Send">↑</button></div><p class="tiny muted" style="margin-top:8px">Demo agent: answers are built from the sample data with simple rules, not a live AI model.</p></form>`,
+    root.innerHTML = panel('SmartData Agent', `<div class="context-bar"><span class="small">Context: <strong>${esc(label)}</strong></span>${p ? btn('Switch to whole team', 'chat-team', 'link small') : ''}</div><div class="chat-msg agent-msg">${esc(intro)}</div>${thread.map(m => m.role === 'user' ? `<div class="chat-msg user-msg">${esc(m.text)}</div>` : `<div class="chat-msg agent-msg"${m.id ? ` id="${m.id}"` : ''}>${m.html}</div>`).join('')}<p class="upper" style="margin:20px 0 10px">Try asking</p><div class="chat-actions">${sugg.map(s => btn(esc(s), 'suggest', 'chip-btn', `data-value="${esc(s)}"`)).join('')}</div>`,
+      `<form class="panel-foot" id="chat-form"><div class="row"><input class="input grow" name="message" placeholder="${p ? `Ask about ${esc(p.first)}…` : 'Ask about your team…'}" aria-label="Message the Agent" autocomplete="off"><button class="btn agent" aria-label="Send">↑</button></div><p class="tiny muted" style="margin-top:8px">Answers come from Qwen4 on a private server and use only this sample data. If the server is not reachable, simple rules answer.</p></form>`,
       `<div><h2>✦ SmartData Agent</h2><p class="small muted">${p ? `About ${esc(p.first)}` : 'Whole team'} · flags use the last ${FLAG_WINDOW} days</p></div>`);
     const b = $('#panel-body'); b.scrollTop = b.scrollHeight;
     requestAnimationFrame(() => $('#chat-form input')?.focus());
@@ -634,16 +634,39 @@ function agentAnswer(q, ctx) {
   }
   return `I can answer questions about ${p ? `${esc(p.first)}’s flags, plan, and any metric` : 'flags, availability, syncing, and team metrics'} (sleep, HRV, load, balance, sprints…). Try one of the suggestions below${p ? '' : ', or mention a player by name'}.`;
 }
-function sendChat(text, inline = false) {
+const stripHtml = h => String(h).replace(/<div class="chat-actions">[\s\S]*$/, '').replace(/<li>/g, '\n- ').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+let msgSeq = 0;
+/** Ask Qwen4 (llm.js). If the model can't be reached, show the rule-based answer instead. */
+async function sendChat(text, inline = false) {
   const ctx = ui.chat.ctx, before = ctxKey(ctx);
-  (ui.chat.threads[before] ||= []).push({ role: 'user', text });
-  const html = agentAnswer(text, ctx);
+  const prior = (ui.chat.threads[before] ||= []).slice();
+  ui.chat.threads[before].push({ role: 'user', text });
+  const fallback = agentAnswer(text, ctx); // also moves the chat to a player named in the question
   const after = inline ? before : ctxKey(ctx);
   if (after !== before) ui.chat.threads[after] = (ui.chat.threads[after] || []).concat({ role: 'user', text });
-  ui.chat.threads[after].push({ role: 'agent', html });
-  if (!inline) { renderOverlay(); return }
-  // Inline chat (Agent analysis): redraw the page, keep the newest answer in view and the cursor in the box.
-  render(); const t = $('#inline-thread'); if (t) t.scrollTop = t.scrollHeight; $('#inline-chat-form input')?.focus({ preventScroll: true });
+  const thread = ui.chat.threads[after], history = (after === before ? prior : thread.slice(0, -1)).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text || stripHtml(m.html) }));
+  const msg = { role: 'agent', id: `msg-${++msgSeq}`, html: '<p class="muted typing">Thinking…</p>', pending: true };
+  thread.push(msg);
+  const redraw = () => {
+    if (!inline) { if (ui.overlay === 'chat') renderOverlay(); return }
+    render(); const t = $('#inline-thread'); if (t) t.scrollTop = t.scrollHeight; $('#inline-chat-form input')?.focus({ preventScroll: true });
+  };
+  redraw();
+  const links = fallback.match(/<div class="chat-actions">[\s\S]*<\/div>$/)?.[0] || '';
+  try {
+    const reply = await streamChat(chatMessages(ctx, history, text), so => {
+      msg.html = mdLite(so);
+      const el = document.getElementById(msg.id); if (!el) return;
+      el.innerHTML = msg.html;
+      const box = el.closest('#inline-thread, #panel-body'); if (box) box.scrollTop = box.scrollHeight;
+    });
+    Object.assign(msg, { text: reply, html: mdLite(reply) + links + '<p class="agent-src">✦ Qwen4 · private server</p>' });
+  } catch (err) {
+    console.warn('Live model not reachable, using rule-based answer:', err);
+    Object.assign(msg, { html: fallback + '<p class="agent-src">Offline answer: the live model is not reachable, so this comes from simple rules.</p>' });
+  }
+  msg.pending = false;
+  redraw();
 }
 
 // ---------- toast ----------
