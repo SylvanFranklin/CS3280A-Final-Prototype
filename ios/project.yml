@@ -11,6 +11,7 @@ targets:
   SmartData:
     type: application
     platform: iOS
+    scheme: {}
     sources:
       - path: SmartData
         excludes: ["JS/**"]
