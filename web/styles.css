@@ -292,3 +292,12 @@ h1,h2,.brand,.login h1{font-family:Georgia,"Times New Roman",serif;letter-spacin
 .agent-src{font-size:11px;color:#8b94a5;margin-top:10px!important}
 .typing{animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.4}}
+
+/* ---------- minimal player page ---------- */
+.warn.slim{padding:10px 16px;font-size:14px}
+.warn.slim .link{color:#7a3400}
+.ok-strip{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 0;border-top:1px solid #e5e8ed;border-bottom:1px solid #e5e8ed}
+.ok-dot{color:#17995c;font-weight:700}
+.an-row.single{grid-template-columns:1fr}
+.ok-strip + .an-row{margin-top:20px}
+.ok-strip + .tabbar{margin-top:32px}
