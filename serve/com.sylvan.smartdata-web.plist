@@ -5,9 +5,8 @@
   <key>Label</key><string>com.sylvan.smartdata-web</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/usr/bin/python3</string><string>-m</string><string>http.server</string><string>8090</string>
-    <string>--bind</string><string>127.0.0.1</string>
-    <string>--directory</string><string>/Users/sylvan/CS3280A-Final-Prototype/web</string>
+    <string>/usr/bin/python3</string><string>/Users/sylvan/CS3280A-Final-Prototype/serve/server.py</string>
+    <string>8090</string><string>/Users/sylvan/CS3280A-Final-Prototype/web</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

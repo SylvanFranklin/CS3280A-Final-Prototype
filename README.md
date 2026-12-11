@@ -29,7 +29,7 @@ Qwen4 (`Qwen4-35B-A3B-oQ4e-mtp`) runs in [oMLX](https://github.com/jundot/omlx) 
 
 | URL | Goes to |
 | --- | --- |
-| `https://mbp.tailb2728e.ts.net/` | The website (`python3 -m http.server` on 127.0.0.1:8090, launchd) |
+| `https://mbp.tailb2728e.ts.net/` | The website (`serve/server.py` on 127.0.0.1:8090, launchd, no-cache) |
 | `https://mbp.tailb2728e.ts.net/v1` | oMLX, OpenAI-compatible (127.0.0.1:8000) |
 
 `serve/setup.sh` installs the launchd job and the two `tailscale serve` routes. Run it once; they stay after a restart. The website and the iOS app both call `POST /v1/chat/completions` with streaming and `enable_thinking: false`. Each request has a system prompt and a snapshot from `contextFor()` in `web/llm.js`: flags, the Agent analysis, every metric against her normal and the team average, plan and notes. Data an athlete does not share is left out.
