@@ -41,23 +41,6 @@ struct DashboardView: View {
                     }
                     .background(.white).overlay(Rectangle().stroke(Theme.line))
 
-                    if !d.week.isEmpty {
-                        Text("This week").font(.system(.title3, design: .serif).weight(.bold))
-                        Card {
-                            ForEach(Array(d.week.enumerated()), id: \.offset) { i, w in
-                                if i == 0 || d.week[i - 1].day != w.day { SectionTitle(text: w.today ? "Today" : w.day).padding(.top, i == 0 ? 0 : 6) }
-                                HStack(alignment: .top, spacing: 10) {
-                                    Image(systemName: w.kind == "match" ? "sportscourt" : w.kind == "sync" ? "arrow.triangle.2.circlepath" : "checklist")
-                                        .foregroundStyle(w.overdue ? Theme.red : Theme.green).frame(width: 22)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(w.text).font(.subheadline.weight(.semibold))
-                                        if !w.sub.isEmpty { Text(w.sub).font(.caption).foregroundStyle(Theme.muted) }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     HStack {
                         Text("Team trends").font(.system(.title3, design: .serif).weight(.bold))
                         Spacer()

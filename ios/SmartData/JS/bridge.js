@@ -30,7 +30,6 @@ var SD = (() => {
       const count = s => ps.filter(p => p.status === s).length;
       return J({ id: t.id, title: teamLabel(t), lastSync: t.lastSync, count: ps.length, full: count('Full go'), modified: count('Modified'), out: count('Out'),
         flagged: ps.filter(p => flags(p).length).sort(byConcern).map(row),
-        week: weekItems(t).map(x => ({ day: fmtDate(dateAt(x.day), { weekday: 'short', month: 'short', day: 'numeric' }), today: x.day === N_DAYS - 1, kind: x.kind, text: x.text, sub: x.sub, overdue: !!x.overdue })),
         trends: ['distance', 'load', 'sleep', 'hrv'].map(k => card(tSeries(t, k), k, teamStat(t, k, d), d)), windowLabel: winLabel() });
     },
     roster: tid => J(T(tid).players.slice().sort((a, b) => a.last.localeCompare(b.last)).map(row)),

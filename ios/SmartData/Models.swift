@@ -44,18 +44,10 @@ struct MetricCard: Decodable, Identifiable, Hashable {
     var id: String { key }
 }
 
-struct WeekItem: Decodable, Hashable {
-    let day: String
-    let today: Bool
-    let kind, text, sub: String
-    let overdue: Bool
-}
-
 struct Dashboard: Decodable {
     let id, title, lastSync: String
     let count, full, modified, out: Int
     let flagged: [PlayerRow]
-    let week: [WeekItem]
     let trends: [MetricCard]
     let windowLabel: String
 }

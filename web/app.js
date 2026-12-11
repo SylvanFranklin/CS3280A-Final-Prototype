@@ -225,48 +225,7 @@ function dashboardPage(team) {
   return shell(team, `${back('#/teams', 'All teams')}<section class="card pad dash-top"><div><h1>${esc(team.name)} · ${esc(team.level)}</h1><p class="muted">Fall 2026 season · ${n} players · Data synced ${esc(team.lastSync.toLowerCase())} · ${a(teamHref(team, '/roster'), 'View all players →')}</p></div>
   <div class="dash-avail"><div class="upper">Availability today</div><div class="stackbar" aria-hidden="true" style="margin:10px 0"><span style="width:${pct('Full go')}%;background:#17995c"></span><span style="width:${pct('Modified')}%;background:#e8751a"></span><span style="width:${pct('Out')}%;background:#db3d3d"></span></div><div class="row wrap small" style="gap:18px">${a(teamHref(team, '/roster?status=Full go'), `<strong>${count('Full go')}</strong> full go`, 'plain')}${a(teamHref(team, '/roster?status=Modified'), `<strong>${count('Modified')}</strong> modified`, 'plain')}${a(teamHref(team, '/roster?status=Out'), `<strong>${count('Out')}</strong> out`, 'plain')}</div></div></section>
   <div class="dashboard"><section class="card list-card"><div class="section-head" style="padding:24px 28px;margin:0"><div class="row wrap"><h2>Flagged players</h2>${chip(`${flagged.length} flagged`, flagged.length ? 'red' : 'green')}</div>${a(teamHref(team, '/flags'), 'See all →')}</div>${flagged.length ? flagged.slice(0, 6).map(p => playerRow(p, 'flag', 'dashboard')).join('') : '<p class="empty">No one is outside her normal range this week.</p>'}${flagged.length > 6 ? `<div class="list-foot">${a(teamHref(team, '/flags'), `+ ${flagged.length - 6} more flagged`)}</div>` : ''}</section>
-  <div class="stack">${weekCard(team)}
-  <section><div class="section-head wrap"><div class="row wrap"><h2>Team trends</h2>${a(teamHref(team, '/trends'), 'View all →')}</div>${agentBtn('Ask about the team', `team:${team.id}`)}</div><div class="row between wrap" style="margin-bottom:16px">${windowToggle()}<span class="muted small">Team average, ${esc(winLabel())}</span></div><div class="trends-grid">${cards}</div><div style="margin-top:16px">${legend()}</div></section></div></div>`);
-}
-
-// ---------- "This week": follow-ups due, built from flags, plans, matches and syncing ----------
-function weekItems(team) {
-  const today = N_DAYS - 1, out = [], toReview = [], calls = {};
-  // Walk players in concern order so names within each day match the Flagged players list (the final sort is stable).
-  for (const p of team.players.filter(x => flags(x).length).sort(byConcern).concat(team.players.filter(x => !flags(x).length))) {
-    const fl = flags(p);
-    // (a) plan steps with a re-check / due date (overdue ones show under Today)
-    for (const it of store.plans[p.id]?.items || []) if (it.due && !it.done) {
-      const di = dayIndex(it.due);
-      out.push({ day: Math.max(today, di), overdue: di < today, order: 1, kind: 'step', pid: p.id, id: it.id, text: `${p.first}: ${it.text}`, sub: [ownerLabel(it.owner), it.recheck].filter(Boolean).join(' · '), href: playerHref(p, '/plan', 'dashboard') });
-    }
-    // (b) flags nobody has reviewed yet
-    // (b) unreviewed flags are shown in the Flagged players list, so they aren't repeated here
-    // (c) availability call for the next match, for flagged players who are still active
-    if (fl.length && p.status !== 'Out') { const mt = analysisFor(p)?.match; if (mt?.date) (calls[mt.status] ||= { tone: mt.tone, names: [], day: dayIndex(mt.date) }).names.push(p.first) }
-    // (d) devices that haven't synced
-    if (p.stale && !syncedIds.has(p.id)) out.push({ day: today, order: 3, kind: 'sync', text: `Retry ${p.first}’s wearable sync`, sub: `No data since ${shortDate(p.stale)}`, href: playerHref(p, '', 'dashboard') });
-  }
-  // (c) one line for the next match's availability calls instead of a row per player
-  const callList = Object.entries(calls);
-  if (callList.length) out.push({ day: callList[0][1].day, order: 2, kind: 'match', text: 'Send availability calls to the head coach', sub: callList.map(([st, c]) => `${st}: ${c.names.join(', ')}`).join(' · '), href: teamHref(team, '/flags') });
-  if (toReview.length > 2) out.push({ day: today, order: 0, kind: 'review', text: `Review ${toReview.length} new flags`, sub: toReview.map(p => p.first).join(', '), href: teamHref(team, '/flags') });
-  else for (const p of toReview) out.push({ day: today, order: 0, kind: 'review', text: `Review ${p.first}’s flag`, sub: flagShort(p, flags(p)[0]), href: playerHref(p, '/analysis') });
-  return out.sort((x, y) => x.day - y.day || x.order - y.order);
-}
-function weekCard(team) {
-  const items = weekItems(team), today = N_DAYS - 1;
-  if (!items.length) return `<section class="card pad week"><h2>This week</h2><p class="muted small" style="margin-top:8px">Nothing due. New follow-ups appear here when you add steps from an Agent analysis.</p></section>`;
-  const shown = ui.weekAll ? items : items.slice(0, 6);
-  const label = di => di === today ? 'Today' : di === today + 1 ? 'Tomorrow' : fmtDate(dateAt(di), { weekday: 'long', month: 'short', day: 'numeric' });
-  const icon = { review: '⚑', step: '', match: '⚽', sync: '⟳' };
-  let html = '', lastDay = null;
-  for (const it of shown) {
-    if (it.day !== lastDay) { html += `<p class="upper week-day">${esc(label(it.day))}${dayType(it.day) === 'match' ? ' · Match day' : ''}</p>`; lastDay = it.day }
-    const lead = it.kind === 'step' ? `<input type="checkbox" data-action="week-done" data-pid="${it.pid}" data-id="${it.id}" aria-label="Mark “${esc(it.text)}” done">` : `<span class="week-icon ${it.kind}" aria-hidden="true">${icon[it.kind]}</span>`;
-    html += `<div class="week-item">${lead}<a href="${it.href}" class="grow"><span class="week-title"><strong class="small">${esc(it.text)}</strong>${it.overdue ? chip('Overdue', 'red') : ''}</span><span class="muted tiny">${esc(it.sub)}</span></a><span class="arrow" aria-hidden="true">→</span></div>`;
-  }
-  return `<section class="card pad week"><div class="section-head" style="margin-bottom:6px"><div class="row wrap"><h2>This week</h2>${chip(`${items.length} to do`, 'purple')}</div>${items.length > 6 ? btn(ui.weekAll ? 'Show less' : `Show all ${items.length}`, 'week-all', 'link small') : ''}</div><p class="muted small">Plan re-checks, the next match and data issues.</p>${html}</section>`;
+  <div class="stack"><section><div class="section-head wrap"><div class="row wrap"><h2>Team trends</h2>${a(teamHref(team, '/trends'), 'View all →')}</div>${agentBtn('Ask about the team', `team:${team.id}`)}</div><div class="row between wrap" style="margin-bottom:16px">${windowToggle()}<span class="muted small">Team average, ${esc(winLabel())}</span></div><div class="trends-grid">${cards}</div><div style="margin-top:16px">${legend()}</div></section></div></div>`);
 }
 
 // The person using the app is Grace, the S&C coach. Steps she owns read as 'You'.
@@ -750,8 +709,6 @@ const ACTIONS = {
   'remove-step': b => { const p = curPlayer(), plan = ensurePlan(p), idx = plan.items.findIndex(i => i.id === b.dataset.id), [it] = plan.items.splice(idx, 1); save(); render(); toast(`Removed “${it.text}”.`, [['Undo', () => { plan.items.splice(idx, 0, it); save(); render() }]]) },
   'log-session': () => { const p = curPlayer(), plan = ensurePlan(p); plan.done = Math.min(plan.total, plan.done + 1); save(); render(); toast(`Session logged: ${plan.done} of ${plan.total}.`, [['Undo', () => { plan.done--; save(); render() }]]) },
   'unlog-session': () => { const p = curPlayer(), plan = ensurePlan(p); plan.done = Math.max(0, plan.done - 1); save(); render() },
-  'week-all': () => { ui.weekAll = !ui.weekAll; render() },
-  'week-done': b => { const plan = store.plans[b.dataset.pid], it = plan?.items.find(i => i.id === b.dataset.id); if (!it) return; it.done = true; save(); render(); toast(`Done: ${it.text}`, [['Undo', () => { it.done = false; save(); render() }]]) },
   'an-tab': b => { ui.anTab = b.dataset.value; render() },
   'p-tab': b => { ui.pTab = b.dataset.value; ui.editingNote = false; render() },
   'request-share': b => { const p = curPlayer(); store.shareRequests[p.id] = nowStamp(); save(); render(); toast(`Request sent to ${p.first}. She’ll see it in her athlete view and can choose what to share.`) },
