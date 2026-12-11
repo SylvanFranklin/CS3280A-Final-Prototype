@@ -214,6 +214,8 @@ struct ChatView: View {
                     }
                     .padding(16)
                 }
+                .scrollDismissesKeyboard(.interactively)
+                .onTapGesture { focused = false }
                 .onChange(of: turns) { withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
             }
             VStack(spacing: 6) {
@@ -233,6 +235,7 @@ struct ChatView: View {
         .background(Theme.paper)
         .onAppear {
             if embedded, turns.isEmpty, let q = UserDefaults.standard.string(forKey: "demoAsk") { send(q) }
+            if embedded, UserDefaults.standard.bool(forKey: "demoFocus") { focused = true }
         }
         .navigationTitle("SmartData Agent")
         .navigationBarTitleDisplayMode(.inline)
@@ -240,6 +243,12 @@ struct ChatView: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
+            if focused {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { focused = false } label: { Image(systemName: "keyboard.chevron.compact.down") }
+                        .accessibilityLabel("Hide keyboard")
+                }
+            }
             if !embedded { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             else { ToolbarItem(placement: .topBarTrailing) { TeamMenu() } }
         }
