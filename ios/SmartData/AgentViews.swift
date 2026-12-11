@@ -233,6 +233,11 @@ struct ChatView: View {
             .padding(12).background(.white)
         }
         .background(Theme.paper)
+        .background {
+            // Ctrl+L clears the chat from a hardware keyboard, like a terminal.
+            Button("Clear chat") { model.chats[key] = nil }
+                .keyboardShortcut("l", modifiers: .control).opacity(0).accessibilityHidden(true)
+        }
         .onAppear {
             if embedded, turns.isEmpty, let q = UserDefaults.standard.string(forKey: "demoAsk") { send(q) }
             if embedded, UserDefaults.standard.bool(forKey: "demoFocus") { focused = true }

@@ -811,6 +811,12 @@ document.addEventListener('keydown', e => {
     const id = next.id; next.click(); document.getElementById(id)?.focus();
     return;
   }
+  // Ctrl+L clears the open chat, like a terminal.
+  if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'l') {
+    const p = curPlayer();
+    if (ui.overlay === 'chat') { e.preventDefault(); ui.chat.threads[ctxKey(ui.chat.ctx)] = []; renderOverlay(); return }
+    if (!ui.overlay && p && $('#inline-chat-form')) { e.preventDefault(); ui.chat.threads[`p:${p.id}`] = []; render(); $('#inline-chat-form input')?.focus({ preventScroll: true }); return }
+  }
   if (e.key === 'Escape' && ui.overlay) { ACTIONS.close() }
   else if (e.key === '/' && !ui.overlay && ui.team?.players.length && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { e.preventDefault(); ACTIONS.search() }
 });
