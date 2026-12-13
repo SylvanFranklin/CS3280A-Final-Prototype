@@ -304,3 +304,8 @@ h1,h2,.brand,.login h1{font-family:Georgia,"Times New Roman",serif;letter-spacin
 }
 @media(max-width:950px){#pl-panel .trends-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){#pl-panel .trends-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* Analysis page: plan and restrictions sit in one row under the analysis */
+.an-bottom{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;align-items:start;margin-top:24px}
+.an-bottom>*{min-width:0}
+@media(max-width:950px){.an-bottom{grid-template-columns:minmax(0,1fr)}}
