@@ -309,3 +309,16 @@ h1,h2,.brand,.login h1{font-family:Georgia,"Times New Roman",serif;letter-spacin
 .an-bottom{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;align-items:start;margin-top:24px}
 .an-bottom>*{min-width:0}
 @media(max-width:950px){.an-bottom{grid-template-columns:minmax(0,1fr)}}
+/* Compact plan: the three steps sit side by side as small cards */
+.an-bottom .plan-col-card{padding:18px 20px}
+.an-bottom .plan-col-card h2{font-size:20px}
+.plan-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+.an-bottom .plan-steps .step{margin:0;padding:12px;border:1px solid #e6e8ec;gap:8px;font-size:13px}
+.an-bottom .plan-steps .step.dismissed{align-items:flex-start;flex-direction:column}
+.an-bottom .step-num{width:22px;height:22px;font-size:12px}
+.an-bottom .step-body strong{font-size:14px;line-height:1.3}
+.an-bottom .plan-meta{gap:4px;margin-top:6px}
+.an-bottom .plan-meta .chip{font-size:11px;padding:2px 6px}
+.an-bottom .plan-col-card .step-actions{margin-top:8px;gap:8px}
+.an-bottom .plan-col-foot{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin-top:12px;padding-top:12px}
+@media(max-width:1100px){.plan-steps{grid-template-columns:minmax(0,1fr)}}
